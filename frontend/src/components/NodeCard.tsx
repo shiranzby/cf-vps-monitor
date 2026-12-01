@@ -31,7 +31,7 @@ import { formatTrafficLimitLabel, parseBandwidthLimit, parseTrafficLimitType } f
 import { ClientInfo, LiveRecord } from '../types';
 import { getOSDisplay } from '../utils/osIcon';
 import { useIsMobile } from '../hooks/useIsMobile';
-import { formatCpuSpec } from '../utils/cpuFormat';
+import { formatCpuCardLabel, formatCpuSpec } from '../utils/cpuFormat';
 import { formatBillingCycle } from '../utils/billing';
 import {
   formatCompactTrafficBytes,
@@ -164,6 +164,7 @@ export default function NodeCard({
 
   const memDetail = `${formatMetricBytes(memory.used)} / ${formatMetricBytes(memory.total)}`;
   const diskDetail = disk.detail;
+  const cpuDetail = formatCpuCardLabel(client.cpu_name, client.cpu_cores);
   const cpuTitle = formatCpuSpec(client.cpu_name, client.cpu_cores);
 
   const hasIpv4 = Boolean(client.has_ipv4 || client.ipv4);
@@ -314,8 +315,8 @@ export default function NodeCard({
                   {cpuParts.unit && <small>{cpuParts.unit}</small>}
                 </span>
               </div>
-              <div className="nc-v2-metric-sub">
-                {client.cpu_cores ? `${client.cpu_cores} 核` : '—'}
+              <div className="nc-v2-metric-sub" title={cpuTitle}>
+                {cpuDetail}
               </div>
               <SegmentedBar percent={cpuPct} segments={16} tone="blue" />
             </div>

@@ -114,6 +114,8 @@ var (
 	publicIPv6ProbeURLs = []string{
 		"https://api6.ipify.org",
 		"https://ipv6.icanhazip.com",
+		"https://6.ipw.cn",
+		"https://api-ipv6.ip.sb/ip",
 	}
 	publicIPCache = struct {
 		sync.Mutex
@@ -1640,6 +1642,27 @@ func fetchPublicIPFromURLs(ctx context.Context, client *http.Client, urls []stri
 	return ""
 }
 
+func localPublicIPAddress(wantIPv6 bool) string {
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		return ""
+	}
+	for _, addr := range addrs {
+		ipNet, ok := addr.(*net.IPNet)
+		if !ok || ipNet == nil || ipNet.IP == nil {
+			continue
+		}
+		ip := ipNet.IP
+		if !ip.IsGlobalUnicast() || isBlockedTargetIP(ip) {
+			continue
+		}
+		if (ip.To4() == nil) == wantIPv6 {
+			return ip.String()
+		}
+	}
+	return ""
+}
+
 func publicIPAddresses() (string, string) {
 	ctx, cancel := context.WithTimeout(context.Background(), publicIPProbeTimeout)
 	defer cancel()
@@ -1654,6 +1677,9 @@ func publicIPAddresses() (string, string) {
 	go func() {
 		defer wg.Done()
 		ipv6 = fetchPublicIPFromURLs(ctx, publicIPHTTPClient("tcp6"), publicIPv6ProbeURLs, true)
+		if ipv6 == "" {
+			ipv6 = localPublicIPAddress(true)
+		}
 	}()
 	wg.Wait()
 	return ipv4, ipv6

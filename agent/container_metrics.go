@@ -164,7 +164,9 @@ func containerDiskMountReportable(partition disk.PartitionStat, mounts []nodeMet
 		}
 		// Conflicting stacked mounts do not prove which filesystem statfs
 		// will observe. Require every matching entry to satisfy the scope.
-		if mount.root != "/" || mount.fstype != partition.Fstype || !strings.HasPrefix(mount.source, "/dev/") {
+		// Dedicated LXC LVM block volumes (e.g. /dev/lxc-lvm/containers_v93)
+		// commonly mount their container root at "/rootfs" on the dedicated LV.
+		if (mount.root != "/" && mount.root != "/rootfs") || mount.fstype != partition.Fstype || !strings.HasPrefix(mount.source, "/dev/") {
 			return false
 		}
 		switch mount.fstype {
