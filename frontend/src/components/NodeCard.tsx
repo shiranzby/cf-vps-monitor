@@ -1,18 +1,45 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { Badge, Box, Card, Flex, IconButton, Separator, Text, Tooltip } from '@radix-ui/themes';
-import { Activity, ArrowDown, ArrowUp, BarChart3, TrendingUp } from 'lucide-react';
+import { Box, Card, IconButton, Tooltip } from '@radix-ui/themes';
+import {
+  ArrowDown,
+  ArrowUp,
+  BarChart2,
+  Calendar,
+  CircleDollarSign,
+  Cpu,
+  Database,
+  Gauge,
+  Globe,
+  HardDrive,
+  MemoryStick,
+  RefreshCw,
+} from 'lucide-react';
 import Flag from './Flag';
-import PriceTags from './PriceTags';
 import MiniPingChartFloat from './MiniPingChartFloat';
-import { diskUsagePresentation, formatLastReport, formatMetricBytes, formatMetricSpeed, formatMetricUptime, metricNumber, resourceUsage, type NodeStatus } from '../utils/nodeMetrics';
-import { formatTrafficLimitLabel, parseTrafficLimitType } from '../utils/traffic';
+import {
+  diskUsagePresentation,
+  formatLastReport,
+  formatMetricBytes,
+  formatMetricSpeed,
+  formatMetricUptime,
+  metricNumber,
+  resourceUsage,
+  type NodeStatus,
+} from '../utils/nodeMetrics';
+import { formatTrafficLimitLabel, parseBandwidthLimit, parseTrafficLimitType } from '../utils/traffic';
 import { ClientInfo, LiveRecord } from '../types';
 import { getOSDisplay } from '../utils/osIcon';
 import { useIsMobile } from '../hooks/useIsMobile';
-import { formatCpuCardLabel, formatCpuSpec } from '../utils/cpuFormat';
-import { parseMonitorTags } from '../utils/tags';
-import { getExpiryInfo } from '../utils/billing';
+import { formatCpuSpec } from '../utils/cpuFormat';
+import { formatBillingCycle } from '../utils/billing';
+import {
+  formatCompactTrafficBytes,
+  formatExpiryShort,
+  formatUptimeDays,
+  getTrafficResetDays,
+  type PingTaskCardSummary,
+} from '../utils/pingCardSummary';
 
 interface NodeCardProps {
   client: ClientInfo;
@@ -21,39 +48,7 @@ interface NodeCardProps {
   status?: NodeStatus;
   lastReportTime?: number;
   includeHidden?: boolean;
-}
-
-function NodeRegionTagsLine({ region, tags }: { region?: string; tags?: string }) {
-  const tagTexts = parseMonitorTags(tags).map((tag) => tag.text);
-  const regionLabel = region || '未知';
-  const tooltipContent = (
-    <span className="node-card-tag-tooltip-content">
-      <span className="node-card-tag-tooltip-region">{regionLabel}</span>
-      <span className="node-card-tag-tooltip-tags">
-        {tagTexts.map((tag, index) => (
-          <span className="node-card-tag-tooltip-pill" key={`${tag}-${index}`}>{tag}</span>
-        ))}
-      </span>
-    </span>
-  );
-  const line = (
-    <div className="node-card-region-line node-card-region-tags-line">
-      <span className="node-card-region-text">{regionLabel}</span>
-      {tagTexts.length > 0 && (
-        <span className="node-card-header-tags" aria-label={`标签 ${tagTexts.join(' ')}`}>
-          {tagTexts.map((tag, index) => (
-            <span className="node-card-header-tag" key={`${tag}-${index}`}>{tag}</span>
-          ))}
-        </span>
-      )}
-    </div>
-  );
-
-  return tagTexts.length > 0 ? (
-    <Tooltip className="node-card-tag-tooltip" content={tooltipContent} side="bottom">
-      {line}
-    </Tooltip>
-  ) : line;
+  pingSummaries?: PingTaskCardSummary[];
 }
 
 function clampPercent(value: number) {
@@ -61,197 +56,156 @@ function clampPercent(value: number) {
   return Math.max(0, Math.min(100, value));
 }
 
-function CompactMetric({
-  label,
-  value,
-  detail,
-  percent,
-  title,
-}: {
-  label: string;
-  value: string;
-  detail: string;
-  percent?: number | null;
-  title?: string;
-}) {
-  return (
-    <div className="node-metric-tile" data-load={typeof percent === 'number' ? (percent >= 85 ? 'hot' : percent >= 65 ? 'warm' : 'normal') : undefined}>
-      <Flex justify="between" align="baseline" gap="2">
-        <Text className="node-metric-label" size="1">{label}</Text>
-        <Text className="node-metric-value" size="2" weight="bold">{value}</Text>
-      </Flex>
-      <Text className="node-metric-detail" size="1" title={title || detail}>{detail}</Text>
-      {typeof percent === 'number' && (
-        <span className="node-metric-bar" aria-hidden="true">
-          <span style={{ transform: `scaleX(${clampPercent(percent) / 100})` }} />
-        </span>
-      )}
-    </div>
-  );
-}
-
-function getUsageLevel(percent: number) {
-  if (percent >= 85) return 'hot';
-  if (percent >= 65) return 'warm';
-  return 'normal';
-}
-
-function formatPercent(value: number | null) {
-  if (value === null) return '—';
+function formatMetricPercentParts(value: number | null): { num: string; unit: string } {
+  if (value === null) return { num: '—', unit: '' };
   const clamped = clampPercent(value);
-  return `${clamped.toFixed(clamped < 10 ? 1 : 0)}%`;
+  const formatted = clamped < 10 ? clamped.toFixed(2) : clamped < 100 ? clamped.toFixed(1) : '100';
+  return { num: formatted, unit: '%' };
 }
 
-function RingMetric({
-  label,
+function splitSpeedValue(speedStr: string): { num: string; unit: string } {
+  if (!speedStr || speedStr === '—') return { num: '—', unit: '' };
+  const parts = speedStr.trim().split(/\s+/);
+  if (parts.length >= 2) {
+    return { num: parts[0], unit: parts.slice(1).join(' ') };
+  }
+  return { num: speedStr, unit: '' };
+}
+
+function SegmentedBar({
   percent,
-  estimated = false,
-  title,
+  segments = 16,
+  tone,
 }: {
-  label: string;
   percent: number | null;
-  estimated?: boolean;
-  title?: string;
+  segments?: number;
+  tone: 'blue' | 'purple' | 'orange' | 'pink' | 'green' | 'amber' | 'red';
 }) {
-  const clamped = clampPercent(percent ?? 0);
-  const ringStyle = {
-    '--metric-percent': `${clamped}%`,
-  } as React.CSSProperties;
+  const filled =
+    percent === null
+      ? 0
+      : percent <= 0
+        ? 0
+        : Math.max(1, Math.min(segments, Math.round((clampPercent(percent) / 100) * segments)));
 
   return (
-    <div
-      className="node-resource-ring"
-      data-monitor-role="resource-ring"
-      data-load={percent === null ? undefined : getUsageLevel(clamped)}
-      title={title}
-    >
-      <div className="node-resource-ring-chart" style={ringStyle}>
-        <Text className="node-resource-ring-value" weight="bold">
-          {estimated && percent !== null ? '≈ ' : ''}{formatPercent(percent === null ? null : clamped)}
-        </Text>
-      </div>
-      <Text className="node-resource-ring-label" weight="bold">{label}</Text>
+    <div className={`nc-seg-bar is-${tone}`} aria-hidden="true">
+      {Array.from({ length: segments }, (_, index) => (
+        <span
+          key={index}
+          className={`nc-seg-cell${index < filled ? ' is-filled' : ''}`}
+        />
+      ))}
     </div>
   );
 }
 
-function NetworkSummary({
-  uploadSpeed,
-  downloadSpeed,
-  totalUp,
-  totalDown,
-  uptimeLabel,
-  historical,
+function NodePricePill({
+  price,
+  billing_cycle,
+  currency,
+  expired_at: _expiredAt,
+  showExpiry: _showExpiry,
 }: {
-  uploadSpeed: string;
-  downloadSpeed: string;
-  totalUp: number | null;
-  totalDown: number | null;
-  uptimeLabel: string;
-  historical: boolean;
+  price?: number;
+  billing_cycle?: number;
+  currency?: string;
+  expired_at?: string | number;
+  showExpiry?: boolean;
 }) {
+  const isFree = price === undefined || price === 0 || price === -1;
+  const cycleLabel = formatBillingCycle(billing_cycle);
+  const symbol = currency || '$';
+  const label = isFree ? '免费' : cycleLabel ? `${symbol}${price}/${cycleLabel}` : `${symbol}${price}`;
+
   return (
-    <div className="node-network-panel" data-monitor-role="network-panel">
-      <div className="node-network-summary-row" data-monitor-role="network-speed-summary">
-        <Text className="node-network-summary-label" size="1" weight="bold">
-          <Activity size={14} />
-          {historical ? '上报时网速' : '网速'}
-        </Text>
-        <div className="node-network-summary-values">
-          <span className="node-network-value is-up" aria-label="上传速率">
-            <ArrowUp size={13} />
-            <strong>{uploadSpeed}</strong>
-          </span>
-          <span className="node-network-value is-down" aria-label="下载速率">
-            <ArrowDown size={13} />
-            <strong>{downloadSpeed}</strong>
-          </span>
-        </div>
-      </div>
-
-      <div className="node-network-summary-row" data-monitor-role="network-traffic-summary">
-        <Text className="node-network-summary-label" size="1" weight="bold">
-          <BarChart3 size={14} />
-          流量
-        </Text>
-        <div className="node-network-summary-values">
-          <span className="node-network-value is-up" aria-label="上传总量">
-            <ArrowUp size={13} />
-            <strong>{formatMetricBytes(totalUp)}</strong>
-          </span>
-          <span className="node-network-value is-down" aria-label="下载总量">
-            <ArrowDown size={13} />
-            <strong>{formatMetricBytes(totalDown)}</strong>
-          </span>
-        </div>
-      </div>
-
-      <div className="node-network-summary-row node-network-uptime-row" data-monitor-role="network-uptime-summary">
-        <Text className="node-network-summary-label" size="1" weight="bold">
-          <Activity size={14} />
-          {historical ? '上报时已运行' : '在线时长'}
-        </Text>
-        <div className="node-network-summary-values node-network-uptime-values">
-          <span className="node-network-value node-network-uptime-value">
-            <strong className="node-uptime-nowrap" title={uptimeLabel}>{uptimeLabel}</strong>
-          </span>
-        </div>
-      </div>
-    </div>
+    <span className={`nc-price-pill${isFree ? ' is-free' : ''}`}>
+      <CircleDollarSign size={13} />
+      <span>{label}</span>
+    </span>
   );
 }
 
-function NodeIpBadges({ client, className }: { client: ClientInfo; className?: string }) {
-  const hasIpv4 = Boolean(client.has_ipv4 || client.ipv4);
-  const hasIpv6 = Boolean(client.has_ipv6 || client.ipv6);
-  if (!hasIpv4 && !hasIpv6) return null;
-
-  return (
-    <Flex className={['node-ip-family-badges', className].filter(Boolean).join(' ')} align="center" gap="1" wrap="nowrap">
-      {hasIpv4 && <Badge size="1" variant="soft" color="gray">IPv4</Badge>}
-      {hasIpv6 && <Badge size="1" variant="soft" color="gray">IPv6</Badge>}
-    </Flex>
-  );
-}
-
-export default function NodeCard({ client, live, online, status, lastReportTime, includeHidden = false }: NodeCardProps) {
+export default function NodeCard({
+  client,
+  live,
+  online,
+  status,
+  lastReportTime,
+  includeHidden = false,
+  pingSummaries = [],
+}: NodeCardProps) {
   const isMobile = useIsMobile();
   const defaultLive: Partial<LiveRecord> = {
     temp: null,
   };
   const d = live || defaultLive;
   const nodeStatus = status ?? (online ? 'online' : 'offline');
+  const isOffline = nodeStatus === 'offline';
+
   const cpuPct = metricNumber(d.cpu);
   const memory = resourceUsage(d.ram, d.ram_total, client.mem_total);
   const disk = diskUsagePresentation(d, client.disk_total);
   const memPct = memory.percent;
   const diskPct = disk.percent;
+  const loadVal = metricNumber(d.load);
+  const cpuCores = Math.max(1, Number(client.cpu_cores) || 1);
+  const loadPct = loadVal !== null ? clampPercent((loadVal / cpuCores) * 100) : null;
+
   const totalUp = metricNumber(d.net_total_up);
   const totalDown = metricNumber(d.net_total_down);
-  const uploadSpeed = formatMetricSpeed(d.net_out);
-  const downloadSpeed = formatMetricSpeed(d.net_in);
+  const uploadSpeed = splitSpeedValue(formatMetricSpeed(d.net_out));
+  const downloadSpeed = splitSpeedValue(formatMetricSpeed(d.net_in));
+
   const osConfig = getOSDisplay(client.os || '');
-  const trafficLimitLabel = formatTrafficLimitLabel(client.traffic_limit, client.traffic_limit_type);
   const uptimeLabel = formatMetricUptime(d.uptime);
+  const uptimeShort = formatUptimeDays(metricNumber(d.uptime));
+  const expiryShort = formatExpiryShort(client.expired_at);
+
   const memDetail = `${formatMetricBytes(memory.used)} / ${formatMetricBytes(memory.total)}`;
   const diskDetail = disk.detail;
-  const cpuDetail = formatCpuCardLabel(client.cpu_name, client.cpu_cores);
   const cpuTitle = formatCpuSpec(client.cpu_name, client.cpu_cores);
 
+  const hasIpv4 = Boolean(client.has_ipv4 || client.ipv4);
+  const hasIpv6 = Boolean(client.has_ipv6 || client.ipv6);
+
   const trafficUsed = (() => {
-    if (!client.traffic_limit || client.traffic_limit <= 0) return 0;
+    if (!client.traffic_limit || client.traffic_limit <= 0) return null;
     const type = parseTrafficLimitType(client.traffic_limit_type);
     switch (type) {
-      case 'max': return totalUp === null || totalDown === null ? null : Math.max(totalUp, totalDown);
-      case 'min': return totalUp === null || totalDown === null ? null : Math.min(totalUp, totalDown);
-      case 'up': return totalUp;
-      case 'down': return totalDown;
+      case 'max':
+        return totalUp === null || totalDown === null ? null : Math.max(totalUp, totalDown);
+      case 'min':
+        return totalUp === null || totalDown === null ? null : Math.min(totalUp, totalDown);
+      case 'up':
+        return totalUp;
+      case 'down':
+        return totalDown;
       case 'sum':
-      default: return totalUp === null || totalDown === null ? null : totalUp + totalDown;
+      default:
+        return totalUp === null || totalDown === null ? null : totalUp + totalDown;
     }
   })();
-  const trafficPct = client.traffic_limit > 0 && trafficUsed !== null ? Math.min(100, (trafficUsed / client.traffic_limit) * 100) : undefined;
-  const hasBillingInfo = (client.price !== undefined && client.price !== 0) || Boolean(getExpiryInfo(client.expired_at).label);
+
+  const hasQuota = Boolean(client.traffic_limit && client.traffic_limit > 0);
+  const trafficPct =
+    hasQuota && trafficUsed !== null ? clampPercent((trafficUsed / client.traffic_limit) * 100) : null;
+  const trafficRemaining =
+    hasQuota && trafficUsed !== null ? Math.max(0, client.traffic_limit - trafficUsed) : null;
+  const resetDays = hasQuota ? getTrafficResetDays(client.traffic_reset_day, client.expired_at) : null;
+  const bandwidthLimit = parseBandwidthLimit(client.traffic_limit_type);
+  const trafficLimitLabel = formatTrafficLimitLabel(client.traffic_limit, client.traffic_limit_type);
+  const quotaBarTone: 'green' | 'amber' | 'red' =
+    trafficPct !== null && trafficPct >= 95
+      ? 'red'
+      : trafficPct !== null && trafficPct >= 80
+        ? 'amber'
+        : 'green';
+
+  const cpuParts = formatMetricPercentParts(cpuPct);
+  const memParts = formatMetricPercentParts(memPct);
+  const diskParts = formatMetricPercentParts(diskPct);
+
   const handleCardLinkClick = (event: React.MouseEvent<HTMLAnchorElement>) => {
     const target = event.target as HTMLElement | null;
     if (target?.closest('[data-node-card-action="true"]')) {
@@ -261,43 +215,42 @@ export default function NodeCard({ client, live, online, status, lastReportTime,
 
   return (
     <Card
-      className="node-card"
-      style={{ width: '100%', margin: '0 auto', opacity: online ? 1 : 0.75 }}
+      className={`node-card nc-v2-card${isOffline ? ' is-offline' : ''}`}
+      style={{ width: '100%', margin: '0 auto', opacity: online ? 1 : 0.78 }}
       id={client.uuid}
     >
-      <Link className="node-card-link" to={`/instance/${client.uuid}`} onClick={handleCardLinkClick} style={{ textDecoration: 'none', color: 'inherit' }}>
-        <Flex className="node-card-body" direction="column" gap="2">
-          <Flex className="node-card-header" justify="between" align="start" my={isMobile ? '-1' : '0'} data-has-message={d.message ? 'true' : undefined}>
-            <Flex justify="start" align="center" style={{ flex: 1, minWidth: 0 }}>
-              <Flex direction="column" style={{ minWidth: 0, flex: 1 }}>
-                <Flex className="node-card-title-row" align="center" gap="2">
-                  <span
-                    className="node-card-corner-flag"
-                    data-monitor-role="node-region-flag"
-                    role="img"
-                    aria-label={`服务器归属地 ${client.region || '未知'}`}
-                  >
-                    <Flag region={client.region} size={isMobile ? 18 : 20} />
-                  </span>
-                  <Text weight="bold" size={isMobile ? '2' : '4'} truncate style={{ maxWidth: '100%' }}>
-                    {client.name}
-                  </Text>
-                </Flex>
-                <NodeRegionTagsLine region={client.region} tags={client.tags} />
-              </Flex>
-            </Flex>
+      <Link
+        className="node-card-link"
+        to={`/instance/${client.uuid}`}
+        onClick={handleCardLinkClick}
+        style={{ textDecoration: 'none', color: 'inherit' }}
+      >
+        <div className="nc-v2-body">
+          {/* 1. Header: Flag + Name + Chart Action + OS Icon */}
+          <div className="nc-v2-header">
+            <div className="nc-v2-title-group">
+              <span
+                className="node-card-corner-flag nc-v2-flag"
+                data-monitor-role="node-region-flag"
+                role="img"
+                aria-label={`服务器归属地 ${client.region || '未知'}`}
+                title={client.region || '未知'}
+              >
+                <Flag region={client.region} size={isMobile ? 18 : 20} />
+              </span>
+              <span className="nc-v2-name" title={client.name}>
+                {client.name}
+              </span>
+            </div>
 
-            <Flex className="node-card-status-row" gap="2" align="center" style={{ flex: 'none' }}>
+            <div className="nc-v2-header-actions">
               {d.message && (
                 <Box
-                  style={{
-                    width: 20, height: 20, borderRadius: '50%',
-                    background: 'var(--red-9)', color: 'white',
-                    display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    fontSize: 11, fontWeight: 'bold', cursor: 'help', flexShrink: 0,
-                  }}
+                  className="nc-v2-alert-dot"
                   title={d.message}
-                >!</Box>
+                >
+                  !
+                </Box>
               )}
               <MiniPingChartFloat
                 uuid={client.uuid}
@@ -307,98 +260,306 @@ export default function NodeCard({ client, live, online, status, lastReportTime,
                 rangeHours={4}
                 includeHidden={includeHidden}
                 trigger={
-                  <IconButton className="node-card-action" data-node-card-action="true" variant="ghost" size="2" aria-label="查看 Ping 延迟" title="查看 Ping 延迟走势">
-                    <TrendingUp size={16} />
+                  <IconButton
+                    className="node-card-action nc-v2-icon-btn"
+                    data-node-card-action="true"
+                    variant="ghost"
+                    size="1"
+                    aria-label="查看 Ping 延迟"
+                    title="查看 Ping 延迟走势"
+                  >
+                    <BarChart2 size={16} />
                   </IconButton>
                 }
               />
-              <Badge color={nodeStatus === 'online' ? 'green' : nodeStatus === 'offline' ? 'red' : 'gray'} variant="solid" radius="full">
-                {nodeStatus === 'online' ? '在线' : nodeStatus === 'offline' ? '离线' : '确认中'}
-              </Badge>
-            </Flex>
-          </Flex>
-          {nodeStatus === 'offline' && <Text size="1" color="gray">最后上报 {formatLastReport(lastReportTime)}{!live && ' · 暂无上报数据'}</Text>}
-          <Flex className="node-card-title-meta" align="center" gap="2">
-            <span className="node-os-chip">
-              <img src={osConfig.image} alt="" aria-hidden="true" />
-              {osConfig.name}
-            </span>
-            <span className="node-card-billing-row" aria-hidden={!hasBillingInfo}>
-              <PriceTags
+              <Tooltip content={osConfig.name} side="top">
+                <span className="nc-v2-os-icon">
+                  <img src={osConfig.image} alt={osConfig.name} width={18} height={18} />
+                </span>
+              </Tooltip>
+            </div>
+          </div>
+
+          {/* 1b. Sub-header: V4 / V6 pills + offline indicator */}
+          <div className="nc-v2-subrow">
+            <div className="nc-v2-ip-pills">
+              {hasIpv4 && <span className="nc-v2-ip-pill">V4</span>}
+              {hasIpv6 && <span className="nc-v2-ip-pill">V6</span>}
+              {isOffline && (
+                <span
+                  className="nc-v2-status-pill is-offline"
+                  title={`最后上报 ${formatLastReport(lastReportTime)}`}
+                >
+                  离线
+                </span>
+              )}
+            </div>
+            {client.region && (
+              <span className="nc-v2-region" title={client.region}>
+                {client.region}
+              </span>
+            )}
+          </div>
+
+          {/* 2. 2x2 Resource Segmented Grid: CPU / RAM / Disk / Load */}
+          <div className="nc-v2-metrics-grid">
+            <div className="nc-v2-metric-item" title={cpuTitle}>
+              <div className="nc-v2-metric-head">
+                <span className="nc-v2-metric-label">
+                  <Cpu size={14} />
+                  CPU
+                </span>
+                <span className="nc-v2-metric-val">
+                  <strong>{cpuParts.num}</strong>
+                  {cpuParts.unit && <small>{cpuParts.unit}</small>}
+                </span>
+              </div>
+              <div className="nc-v2-metric-sub">
+                {client.cpu_cores ? `${client.cpu_cores} 核` : '—'}
+              </div>
+              <SegmentedBar percent={cpuPct} segments={16} tone="blue" />
+            </div>
+
+            <div className="nc-v2-metric-item" title={memDetail}>
+              <div className="nc-v2-metric-head">
+                <span className="nc-v2-metric-label">
+                  <MemoryStick size={14} />
+                  内存
+                </span>
+                <span className="nc-v2-metric-val">
+                  <strong>{memParts.num}</strong>
+                  {memParts.unit && <small>{memParts.unit}</small>}
+                </span>
+              </div>
+              <div className="nc-v2-metric-sub">{memDetail}</div>
+              <SegmentedBar percent={memPct} segments={16} tone="purple" />
+            </div>
+
+            <div
+              className="nc-v2-metric-item"
+              title={disk.estimated ? `${disk.description} ${disk.sampleLabel}` : diskDetail}
+            >
+              <div className="nc-v2-metric-head">
+                <span className="nc-v2-metric-label">
+                  <HardDrive size={14} />
+                  {disk.estimated ? '磁盘≈' : '磁盘'}
+                </span>
+                <span className="nc-v2-metric-val">
+                  <strong>{diskParts.num}</strong>
+                  {diskParts.unit && <small>{diskParts.unit}</small>}
+                </span>
+              </div>
+              <div className="nc-v2-metric-sub">{diskDetail}</div>
+              <SegmentedBar percent={diskPct} segments={16} tone="orange" />
+            </div>
+
+            <div className="nc-v2-metric-item" title="系统 1 分钟平均负载">
+              <div className="nc-v2-metric-head">
+                <span className="nc-v2-metric-label">
+                  <Gauge size={14} />
+                  负载
+                </span>
+                <span className="nc-v2-metric-val">
+                  <strong>{loadVal !== null ? loadVal.toFixed(2) : '—'}</strong>
+                </span>
+              </div>
+              <div className="nc-v2-metric-sub">&nbsp;</div>
+              <SegmentedBar percent={loadPct} segments={16} tone="pink" />
+            </div>
+          </div>
+
+          <div className="nc-v2-divider" />
+
+          {/* 3. Network Speed + Outbound/Inbound Totals */}
+          <div className="nc-v2-net-grid">
+            <div className="nc-v2-net-col">
+              <div className="nc-v2-net-speed-row">
+                <span className="nc-v2-net-dir is-up">
+                  <ArrowUp size={14} />
+                  上行
+                </span>
+                <span className="nc-v2-net-speed">
+                  <strong>{uploadSpeed.num}</strong>
+                  {uploadSpeed.unit && <small>{uploadSpeed.unit}</small>}
+                </span>
+              </div>
+              <div className="nc-v2-net-live-row">
+                <span className={`nc-v2-live-dots${online ? ' is-live' : ''}`} aria-hidden="true">
+                  <i />
+                  <i />
+                  <i />
+                </span>
+                <span>{online ? '实时' : '离线'}</span>
+              </div>
+              <div className="nc-v2-net-total-row">
+                <span className="nc-v2-net-total-label is-up">
+                  <Globe size={14} />
+                  出站
+                </span>
+                <span className="nc-v2-net-total-val">{formatMetricBytes(totalUp)}</span>
+              </div>
+            </div>
+
+            <div className="nc-v2-net-col">
+              <div className="nc-v2-net-speed-row">
+                <span className="nc-v2-net-dir is-down">
+                  <ArrowDown size={14} />
+                  下行
+                </span>
+                <span className="nc-v2-net-speed">
+                  <strong>{downloadSpeed.num}</strong>
+                  {downloadSpeed.unit && <small>{downloadSpeed.unit}</small>}
+                </span>
+              </div>
+              <div className="nc-v2-net-live-row">
+                <span className={`nc-v2-live-dots${online ? ' is-live' : ''}`} aria-hidden="true">
+                  <i />
+                  <i />
+                  <i />
+                </span>
+                <span>{online ? '实时' : '离线'}</span>
+              </div>
+              <div className="nc-v2-net-total-row">
+                <span className="nc-v2-net-total-label is-down">
+                  <Globe size={14} />
+                  入站
+                </span>
+                <span className="nc-v2-net-total-val">{formatMetricBytes(totalDown)}</span>
+              </div>
+            </div>
+          </div>
+
+          <div className="nc-v2-divider" />
+
+          {/* 4. Traffic Quota Bar */}
+          <div className="nc-v2-quota">
+            <div className="nc-v2-quota-head">
+              <span className="nc-v2-quota-left">
+                <Database size={13} />
+                {hasQuota ? (
+                  <>
+                    <span>
+                      剩余 {trafficRemaining !== null ? formatCompactTrafficBytes(trafficRemaining) : '—'}
+                    </span>
+                    {resetDays !== null && <span className="nc-v2-quota-sep">· {resetDays}天后重置</span>}
+                  </>
+                ) : bandwidthLimit?.value ? (
+                  <span>带宽 {bandwidthLimit.value}{bandwidthLimit.unit}</span>
+                ) : (
+                  <span>{trafficLimitLabel || '流量 无限制'}</span>
+                )}
+              </span>
+              <span className="nc-v2-quota-right">
+                {hasQuota
+                  ? `${formatMetricBytes(trafficUsed)} / ${formatMetricBytes(client.traffic_limit)}`
+                  : '无限制'}
+              </span>
+            </div>
+            <SegmentedBar percent={hasQuota ? trafficPct : 0} segments={24} tone={quotaBarTone} />
+          </div>
+
+          {/* 5. Ping Latency & Packet Loss Matrix (rendered when Ping tasks exist) */}
+          {pingSummaries.length > 0 && (
+            <>
+              <div className="nc-v2-divider" />
+              <div className="nc-v2-ping-section" data-monitor-role="ping-summary-matrix">
+                {pingSummaries.map((item) => (
+                  <div className="nc-v2-ping-row" key={item.task.id}>
+                    <div className="nc-v2-ping-half">
+                      <div className="nc-v2-ping-head">
+                        <span className="nc-v2-ping-name" title={`${item.task.label} (${item.task.target})`}>
+                          {item.task.label}
+                        </span>
+                        <span className={`nc-v2-ping-val is-${item.latencyLevel}`}>
+                          {item.latestMs !== null ? (
+                            <>
+                              <strong>{item.latestMs}</strong>
+                              <small>ms</small>
+                            </>
+                          ) : (
+                            '—'
+                          )}
+                        </span>
+                      </div>
+                      <div className="nc-v2-ping-bars">
+                        {item.buckets.map((bucket, idx) => (
+                          <span
+                            key={idx}
+                            className={`nc-v2-ping-bar is-lat-${bucket.latencyLevel}`}
+                            title={bucket.label}
+                          />
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="nc-v2-ping-half">
+                      <div className="nc-v2-ping-head is-right">
+                        <span className={`nc-v2-ping-val is-loss-${item.lossLevel}`}>
+                          {item.lossRate !== null ? (
+                            <>
+                              <strong>{item.lossRate.toFixed(1)}</strong>
+                              <small>%</small>
+                            </>
+                          ) : (
+                            '—'
+                          )}
+                        </span>
+                      </div>
+                      <div className="nc-v2-ping-bars">
+                        {item.buckets.map((bucket, idx) => (
+                          <span
+                            key={idx}
+                            className={`nc-v2-ping-bar is-loss-${bucket.lossLevel}`}
+                            title={bucket.label}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+
+          <div className="nc-v2-divider" />
+
+          {/* 6. Footer: Uptime Days + Expiry Days + Price Pill */}
+          <div className="nc-v2-footer">
+            <div className="nc-v2-footer-meta">
+              <div className="nc-v2-footer-item" title={`在线时长: ${uptimeLabel}`}>
+                <span className="nc-v2-footer-label">
+                  <RefreshCw size={13} />
+                  在线
+                </span>
+                <span className="nc-v2-footer-val is-uptime">
+                  <strong>{uptimeShort.value}</strong>
+                  {uptimeShort.unit && <small>{uptimeShort.unit}</small>}
+                </span>
+              </div>
+
+              <div className="nc-v2-footer-item">
+                <span className="nc-v2-footer-label">
+                  <Calendar size={13} />
+                  到期
+                </span>
+                <span className={`nc-v2-footer-val is-expiry-${expiryShort.tone}`}>
+                  <strong>{expiryShort.value}</strong>
+                  {expiryShort.unit && <small>{expiryShort.unit}</small>}
+                </span>
+              </div>
+            </div>
+
+            <div className="nc-v2-footer-tags">
+              <NodePricePill
                 price={client.price}
                 billing_cycle={client.billing_cycle}
                 currency={client.currency}
                 expired_at={client.expired_at}
-                showTags={false}
                 showExpiry
               />
-            </span>
-            <NodeIpBadges client={client} className="node-card-title-ip-badges" />
-          </Flex>
-
-          <Separator size="4" className="-mt-1" />
-
-          <Flex direction="column" gap="2">
-            <div className="node-card-system-line">
-              <div className="node-card-system-main">
-                <Flex align="center" gap="1" style={{ minWidth: 0 }}>
-                  <img src={osConfig.image} alt={osConfig.name} style={{ width: 16, height: 16 }} />
-                  <Text size="1" truncate>{osConfig.name}</Text>
-                </Flex>
-                <span className="node-card-billing-row node-card-system-billing-row" aria-hidden={!hasBillingInfo}>
-                  <PriceTags
-                    price={client.price}
-                    billing_cycle={client.billing_cycle}
-                    currency={client.currency}
-                    expired_at={client.expired_at}
-                    showTags={false}
-                    showExpiry
-                  />
-                </span>
-              </div>
-              <NodeIpBadges client={client} />
             </div>
-
-            <div className="node-card-tile-layout" data-monitor-layout="tile">
-              <div className="node-metric-grid">
-                <CompactMetric label="CPU" value={formatPercent(cpuPct)} detail={cpuDetail} title={cpuTitle} percent={cpuPct} />
-                <CompactMetric label="内存" value={formatPercent(memPct)} detail={memDetail} percent={memPct} />
-                <CompactMetric label={disk.estimated ? '磁盘（估算）' : '磁盘'} value={`${disk.estimated && diskPct !== null ? '≈ ' : ''}${formatPercent(diskPct)}`} detail={diskDetail} title={disk.estimated ? `${disk.description} ${disk.sampleLabel}` : undefined} percent={diskPct} />
-                <CompactMetric
-                  label="月度"
-                  value={trafficLimitLabel ? trafficPct === undefined ? '—' : `${trafficPct.toFixed(0)}%` : '-'}
-                  detail={trafficLimitLabel || '未设置'}
-                  percent={trafficLimitLabel ? trafficPct : undefined}
-                />
-              </div>
-              <NetworkSummary
-                uploadSpeed={uploadSpeed}
-                downloadSpeed={downloadSpeed}
-                totalUp={totalUp}
-                totalDown={totalDown}
-                uptimeLabel={uptimeLabel}
-                historical={nodeStatus === 'offline'}
-              />
-            </div>
-
-            <div className="node-card-monitor-layout" data-monitor-layout="monitor">
-              <div className="node-resource-ring-grid">
-                <RingMetric label="CPU" percent={cpuPct} />
-                <RingMetric label="RAM" percent={memPct} />
-                <RingMetric label={disk.estimated ? 'Disk（估算）' : 'Disk'} percent={diskPct} estimated={disk.estimated} title={disk.estimated ? `${disk.description} ${disk.detail} ${disk.sampleLabel}` : undefined} />
-              </div>
-
-              <NetworkSummary
-                uploadSpeed={uploadSpeed}
-                downloadSpeed={downloadSpeed}
-                totalUp={totalUp}
-                totalDown={totalDown}
-                uptimeLabel={uptimeLabel}
-                historical={nodeStatus === 'offline'}
-              />
-            </div>
-          </Flex>
-        </Flex>
+          </div>
+        </div>
       </Link>
     </Card>
   );

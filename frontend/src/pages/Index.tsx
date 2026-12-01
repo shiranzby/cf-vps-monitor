@@ -19,6 +19,7 @@ import WebsiteMonitorList, { WebsiteMonitorSummary } from '../components/Website
 import { subscribeWebsiteMonitorsUpdated, type WebsiteMonitorsUpdateDetail } from '../utils/websiteMonitorEvents';
 import { notifyPublicDataReady, subscribePublicDataUpdated } from '../utils/publicDataEvents';
 import type { PublicDataUpdateDetail } from '../utils/publicDataEvents';
+import { useNodePingSummaries } from '../hooks/useNodePingSummaries';
 
 const NodeCard = React.lazy(() => import('../components/NodeCard'));
 const NodeDisplay = React.lazy(() => import('../components/NodeDisplay'));
@@ -28,7 +29,7 @@ type StatusCardsVisibility = Record<StatusCardKey, boolean>;
 
 const fallbackVisibility: StatusCardsVisibility = { ...defaultStatusCardVisibility };
 
-export const nodeCardGridTemplateColumns = 'repeat(auto-fill, 320px)';
+export const nodeCardGridTemplateColumns = 'repeat(auto-fill, minmax(340px, 1fr))';
 export const mobileNodeCardGridTemplateColumns = '1fr';
 
 const nodeCardGridStyle = {
@@ -415,6 +416,10 @@ export default function Index() {
   }, [liveData, snapshotReady]);
 
   const displayClients = mergeLiveClientMetadata(clients || [], liveMap.clients);
+  const pingSummariesByClient = useNodePingSummaries(
+    monitorMode === 'servers' ? displayClients : undefined,
+    isAuthenticated,
+  );
 
   const stats = useMemo(() => {
     return getNodeStatsSummary(displayClients, liveMap);
@@ -435,6 +440,7 @@ export default function Index() {
           status={getNodeStatus(client.uuid, ld)}
           lastReportTime={getNodeLastReportTime(client.uuid, ld)}
           includeHidden={isAuthenticated}
+          pingSummaries={pingSummariesByClient[client.uuid]}
         />
       ))}
     </Box>
