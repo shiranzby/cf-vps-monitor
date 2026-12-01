@@ -9,6 +9,7 @@ import {
   CircleDollarSign,
   Cpu,
   Database,
+  ExternalLink,
   Gauge,
   Globe,
   HardDrive,
@@ -98,6 +99,20 @@ function SegmentedBar({
       ))}
     </div>
   );
+}
+
+const NODE_CONSOLE_URL_MAP: Record<string, string> = {
+  'hk-nat-vps': 'https://hk.shyvps.cc.cd/',
+  'hz-vps': 'https://hz.shyvps.cc.cd/',
+  'sg-vps': 'https://sg.shyvps.cc.cd/',
+};
+
+function resolveNodeConsoleUrl(client: ClientInfo): string | null {
+  const remark = String(client.public_remark || '');
+  const urlMatch = remark.match(/https?:\/\/[^\s,;|]+/i);
+  if (urlMatch) return urlMatch[0];
+  const key = String(client.name || '').trim().toLowerCase();
+  return NODE_CONSOLE_URL_MAP[key] || null;
 }
 
 function NodePricePill({
@@ -206,6 +221,7 @@ export default function NodeCard({
   const cpuParts = formatMetricPercentParts(cpuPct);
   const memParts = formatMetricPercentParts(memPct);
   const diskParts = formatMetricPercentParts(diskPct);
+  const consoleUrl = resolveNodeConsoleUrl(client);
 
   const handleCardLinkClick = (event: React.MouseEvent<HTMLAnchorElement>) => {
     const target = event.target as HTMLElement | null;
@@ -558,6 +574,22 @@ export default function NodeCard({
                 expired_at={client.expired_at}
                 showExpiry
               />
+              {consoleUrl && (
+                <button
+                  type="button"
+                  className="nc-console-btn"
+                  data-node-card-action="true"
+                  title={`打开控制台 (${consoleUrl})`}
+                  onClick={(event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    window.open(consoleUrl, '_blank', 'noopener,noreferrer');
+                  }}
+                >
+                  <span>控制台</span>
+                  <ExternalLink size={12} />
+                </button>
+              )}
             </div>
           </div>
         </div>
