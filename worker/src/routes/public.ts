@@ -511,18 +511,22 @@ export async function hasAdminSession(c: PublicContext): Promise<boolean> {
 }
 
 async function readAdminClientsSnapshotOverlay(c: PublicContext): Promise<AdminClientsSnapshotOverlay | null> {
-  const response = await c.env.LIVE_DATA
-    .get(c.env.LIVE_DATA.idFromName('global'))
-    .fetch(new Request('https://do/admin-clients-snapshot'));
-  if (!response.ok) return null;
-  const body = await response.json().catch(() => null);
-  if (!body || typeof body !== 'object') return null;
-  return {
-    clients: Array.isArray((body as { clients?: unknown }).clients) ? (body as { clients: unknown[] }).clients : [],
-    removed: Array.isArray((body as { removed?: unknown }).removed)
-      ? (body as { removed: unknown[] }).removed.filter((uuid): uuid is string => typeof uuid === 'string' && uuid.trim() !== '')
-      : [],
-  };
+  try {
+    const response = await c.env.LIVE_DATA
+      .get(c.env.LIVE_DATA.idFromName('global'))
+      .fetch(new Request('https://do/admin-clients-snapshot'));
+    if (!response.ok) return null;
+    const body = await response.json().catch(() => null);
+    if (!body || typeof body !== 'object') return null;
+    return {
+      clients: Array.isArray((body as { clients?: unknown }).clients) ? (body as { clients: unknown[] }).clients : [],
+      removed: Array.isArray((body as { removed?: unknown }).removed)
+        ? (body as { removed: unknown[] }).removed.filter((uuid): uuid is string => typeof uuid === 'string' && uuid.trim() !== '')
+        : [],
+    };
+  } catch {
+    return null;
+  }
 }
 
 function applyPublicClientsOverlay(clients: PublicClient[], overlay: AdminClientsSnapshotOverlay | null, includeHidden = false): PublicClient[] {
@@ -1396,7 +1400,8 @@ publicRoutes.get('/public/bootstrap', async (c) => {
       .get(c.env.LIVE_DATA.idFromName('global'))
       .fetch(new Request(`https://do/live${includeHidden ? '?include_hidden=1' : ''}`, { method: 'GET' }))
       .then(response => readLiveSnapshot(response))
-      .then(snapshot => snapshot ?? { online: [], count: 0 }),
+      .then(snapshot => snapshot ?? { online: [], count: 0 })
+      .catch(() => ({ online: [], data: {}, last_known: {}, count: 0, timestamp: Date.now() })),
   ]);
   const payload = {
     settings,
@@ -1687,11 +1692,19 @@ publicRoutes.get('/live', async (c) => {
   const doUrl = new URL(c.req.url);
   if (includeHidden) doUrl.searchParams.set('include_hidden', '1');
   else doUrl.searchParams.delete('include_hidden');
-  const response = includeHidden
-    ? privateJsonResponse(await (await stub.fetch(new Request(doUrl.toString(), c.req.raw))).json())
-    : withPublicCacheHeader(c, await stub.fetch(new Request(doUrl.toString(), c.req.raw)), PUBLIC_LIVE_CACHE_SECONDS, 'miss');
-  if (!includeHidden) putPublicEdgeCache(c, response);
-  return response;
+  try {
+    const doResp = await stub.fetch(new Request(doUrl.toString(), c.req.raw));
+    if (!doResp.ok) {
+      return privateJsonResponse({ online: [], data: {}, last_known: {}, count: 0, timestamp: Date.now() });
+    }
+    const response = includeHidden
+      ? privateJsonResponse(await doResp.json())
+      : withPublicCacheHeader(c, doResp, PUBLIC_LIVE_CACHE_SECONDS, 'miss');
+    if (!includeHidden) putPublicEdgeCache(c, response);
+    return response;
+  } catch {
+    return privateJsonResponse({ online: [], data: {}, last_known: {}, count: 0, timestamp: Date.now() });
+  }
 });
 
 export { publicRoutes, generateToken, hashPassword, verifyPassword };

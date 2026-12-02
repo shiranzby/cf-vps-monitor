@@ -366,10 +366,16 @@ wsRoutes.get('/live/clients', async (c) => {
   const doId = c.env.LIVE_DATA.idFromName('global');
   const stub = c.env.LIVE_DATA.get(doId);
 
-  const response = await stub.fetch(new Request(`https://do/live${includeHidden ? '?include_hidden=1' : ''}`, { method: 'GET' }));
-  const snapshot = await readLiveSnapshot(response) ?? { online: [], count: 0 };
+  let snapshot: Awaited<ReturnType<typeof readLiveSnapshot>> = null;
+  try {
+    const response = await stub.fetch(new Request(`https://do/live${includeHidden ? '?include_hidden=1' : ''}`, { method: 'GET' }));
+    if (response.ok) snapshot = await readLiveSnapshot(response);
+  } catch {
+    snapshot = null;
+  }
+  const safeSnapshot = snapshot ?? { online: [], data: {}, last_known: {}, count: 0, timestamp: Date.now() };
   c.header('Cache-Control', includeHidden ? 'no-store' : `public, max-age=${LIVE_CLIENTS_CACHE_SECONDS}, s-maxage=${LIVE_CLIENTS_CACHE_SECONDS}, stale-while-revalidate=${LIVE_CLIENTS_CACHE_SECONDS * 2}`);
-  return c.json(snapshot);
+  return c.json(safeSnapshot);
 });
 
 export { wsRoutes };
