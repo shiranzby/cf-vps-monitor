@@ -461,7 +461,7 @@ export class LiveDataDO {
     this.viewerExpiresAt = new Map();
     this.clients = new Map();
     this.hydrateSessionsFromAcceptedWebSockets();
-    this.httpClientsReady = this.hydrateHttpClients();
+    this.httpClientsReady = this.hydrateHttpClients().catch(() => undefined);
   }
 
   private async hydrateHttpClients(): Promise<void> {
