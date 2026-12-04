@@ -1,11 +1,14 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { Flex, Text, Box } from '@radix-ui/themes';
 import { useLocation } from 'react-router-dom';
 import { AlertTriangle, Globe2, RadioTower, Signal, UploadCloud } from 'lucide-react';
+import { toast } from 'sonner';
 import { useLiveData } from '../contexts/LiveDataContext';
-import { useAuth } from '../contexts/AuthContext';
+import { useApi, useAuth } from '../contexts/AuthContext';
 import { ClientInfo, LiveDataMap } from '../types';
 import { getNodeStatsSummary } from '../utils/monitorView';
+import { getLocalStorageItem, setLocalStorageItem } from '../utils/browserStorage';
+import SortableNodeGrid from '../components/SortableNodeGrid';
 import {
   buildDashboardStatusCards,
   defaultStatusCardVisibility,
@@ -195,7 +198,22 @@ export function ApiUnavailableNotice({ error }: { error: string }) {
   );
 }
 
+const NODE_ORDER_STORAGE_KEY = 'cf-monitor-node-order-v1';
+
+function readStoredNodeOrder(): string[] {
+  try {
+    const raw = getLocalStorageItem(NODE_ORDER_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string' && id.trim() !== '') : [];
+  } catch {
+    return [];
+  }
+}
+
 export default function Index() {
+  const apiFetch = useApi();
+  const [customOrderUuids, setCustomOrderUuids] = useState<string[]>(() => readStoredNodeOrder());
   const location = useLocation();
   const { authLoading, isAuthenticated } = useAuth();
   const { liveData, error, snapshotReady, clientMetadata: clients, setClientMetadata: setClients } = useLiveData();
@@ -415,7 +433,51 @@ export default function Index() {
     };
   }, [liveData, snapshotReady]);
 
-  const displayClients = mergeLiveClientMetadata(clients || [], liveMap.clients);
+  const mergedClients = useMemo(
+    () => mergeLiveClientMetadata(clients || [], liveMap.clients),
+    [clients, liveMap.clients],
+  );
+  const displayClients = useMemo(() => {
+    if (!customOrderUuids.length) return mergedClients;
+    const rank = new Map(customOrderUuids.map((uuid, idx) => [uuid, idx]));
+    return mergedClients
+      .slice()
+      .sort((a, b) => {
+        const ra = rank.get(a.uuid);
+        const rb = rank.get(b.uuid);
+        if (ra !== undefined && rb !== undefined) return ra - rb;
+        if (ra !== undefined) return -1;
+        if (rb !== undefined) return 1;
+        return (a.sort_order ?? 0) - (b.sort_order ?? 0);
+      })
+      .map((client, idx) => ({ ...client, sort_order: idx + 1 }));
+  }, [mergedClients, customOrderUuids]);
+
+  const handleCardReorder = useCallback((orderedVisibleUuids: string[]) => {
+    const visibleSet = new Set(orderedVisibleUuids);
+    let cursor = 0;
+    const fullOrderedUuids = displayClients.map((client) =>
+      visibleSet.has(client.uuid) ? orderedVisibleUuids[cursor++] : client.uuid,
+    );
+    setCustomOrderUuids(fullOrderedUuids);
+    setLocalStorageItem(NODE_ORDER_STORAGE_KEY, JSON.stringify(fullOrderedUuids));
+
+    if (isAuthenticated) {
+      apiFetch('/admin/clients/reorder', {
+        method: 'POST',
+        body: JSON.stringify({ uuids: fullOrderedUuids }),
+      })
+        .then((res: { success?: boolean } | null | undefined) => {
+          if (res?.success) toast.success('节点卡片顺序已同步保存');
+        })
+        .catch(() => {
+          // Local order is already persisted even if network sync fails
+        });
+    } else {
+      toast.success('已保存卡片顺序');
+    }
+  }, [apiFetch, displayClients, isAuthenticated]);
+
   const pingSummariesByClient = useNodePingSummaries(
     monitorMode === 'servers' ? displayClients : undefined,
     isAuthenticated,
@@ -430,10 +492,13 @@ export default function Index() {
   const statusCards = buildDashboardStatusCards(stats);
 
   const renderGrid = (nodes: ClientInfo[], ld: LiveDataMap) => (
-    <Box className="node-card-grid" style={nodeCardGridStyle}>
-      {nodes.map(client => (
+    <SortableNodeGrid
+      nodes={nodes}
+      className="node-card-grid"
+      style={nodeCardGridStyle}
+      onReorder={handleCardReorder}
+      renderCard={(client) => (
         <NodeCard
-          key={client.uuid}
           client={client}
           live={getNodeDisplayRecord(client.uuid, ld)}
           online={ld.online.includes(client.uuid)}
@@ -442,8 +507,8 @@ export default function Index() {
           includeHidden={isAuthenticated}
           pingSummaries={pingSummariesByClient[client.uuid]}
         />
-      ))}
-    </Box>
+      )}
+    />
   );
 
   return (

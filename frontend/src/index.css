@@ -6903,3 +6903,48 @@ html[data-theme-appearance='dark'] .nc-price-pill.is-free {
   color: #4ade80;
   border-color: rgba(74, 222, 128, 0.28);
 }
+
+
+/* ========== Long-Press Drag Reorder (Anti-Jitter FLIP Grid) ========== */
+body.is-node-dragging,
+body.is-node-dragging * {
+  user-select: none !important;
+  -webkit-user-select: none !important;
+  cursor: grabbing !important;
+}
+
+.sortable-node-slot {
+  position: relative;
+  min-width: 0;
+  touch-action: pan-y;
+  will-change: transform;
+}
+
+.sortable-node-slot.is-placeholder {
+  border-radius: var(--monitor-card-radius, 12px);
+  outline: 2px dashed color-mix(in srgb, var(--monitor-accent, #7c3aed) 55%, transparent);
+  outline-offset: -2px;
+  background: color-mix(in srgb, var(--monitor-accent, #7c3aed) 6%, transparent);
+}
+
+.sortable-node-slot.is-placeholder > * {
+  opacity: 0.16;
+  pointer-events: none;
+  filter: grayscale(0.4);
+}
+
+.sortable-node-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 9999;
+  pointer-events: none;
+  will-change: transform;
+  transform-origin: center center;
+  filter: drop-shadow(0 22px 38px rgba(31, 38, 135, 0.24));
+  opacity: 0.96;
+}
+
+.sortable-node-overlay > * {
+  height: 100%;
+}
