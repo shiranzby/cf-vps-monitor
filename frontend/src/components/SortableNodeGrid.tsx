@@ -13,8 +13,11 @@ interface SortableNodeGridProps {
 const TOUCH_LONG_PRESS_MS = 180;
 const MOUSE_DRAG_START_PX = 6;
 const TOUCH_MOVE_CANCEL_PX = 8;
-const SWAP_COOLDOWN_MS = 110;
-const CORE_INSET_RATIO = 0.14; // 14% inset per side -> 72% core hit zone, 28% deadzone across gap
+const SWAP_COOLDOWN_MS = 90;
+// Hysteresis margin (px): target slot center must be at least 28px closer than current slot center.
+// Prevents oscillation right on the boundary between two adjacent cards, while NEVER getting stuck
+// in a deadzone when dragging fast across multiple cards.
+const HYSTERESIS_PX = 28;
 
 function isInteractiveTarget(target: EventTarget | null): boolean {
   if (!(target instanceof Element)) return false;
@@ -251,45 +254,39 @@ export default function SortableNodeGrid({
       const curIdx = s.currentOrder.indexOf(s.activeUuid);
       if (curIdx < 0 || curIdx >= s.slotRects.length) return;
 
-      // Use the floating card's center (not raw pointer Y) so grabbing the card header
-      // and dragging horizontally always hits sibling slots cleanly while keeping the 28% deadzone.
+      // Use the floating card's center against STATIC slot centers with nearest-slot + hysteresis.
+      // This never gets stuck in inter-card gaps AND never oscillates on boundaries.
       const cx = e.clientX - s.offsetX + s.cardWidth / 2;
       const cy = e.clientY - s.offsetY + s.cardHeight / 2;
 
-      // 1. If floating card center is still inside current static slot, never oscillate
       const curRect = s.slotRects[curIdx];
-      if (
-        cx >= curRect.left &&
-        cx <= curRect.right &&
-        cy >= curRect.top &&
-        cy <= curRect.bottom
-      ) {
-        return;
-      }
+      const curCenterX = curRect.left + curRect.width / 2;
+      const curCenterY = curRect.top + curRect.height / 2;
+      const distToCur = Math.hypot(cx - curCenterX, cy - curCenterY);
 
-      // 2. Respect short swap cooldown to avoid rapid boundary oscillation
-      const now = Date.now();
-      if (now - s.lastSwapAt < SWAP_COOLDOWN_MS) return;
-
-      // 3. Hit-test against STATIC slot core zones (inner 72% box -> 28% deadzone across gap)
-      let targetIdx = -1;
+      let nearestIdx = curIdx;
+      let nearestDist = distToCur;
       for (let i = 0; i < s.slotRects.length; i++) {
         if (i === curIdx) continue;
         const rect = s.slotRects[i];
-        const padX = rect.width * CORE_INSET_RATIO;
-        const padY = rect.height * CORE_INSET_RATIO;
-        if (
-          cx >= rect.left + padX &&
-          cx <= rect.right - padX &&
-          cy >= rect.top + padY &&
-          cy <= rect.bottom - padY
-        ) {
-          targetIdx = i;
-          break;
+        const dist = Math.hypot(
+          cx - (rect.left + rect.width / 2),
+          cy - (rect.top + rect.height / 2),
+        );
+        if (dist < nearestDist) {
+          nearestDist = dist;
+          nearestIdx = i;
         }
       }
 
-      if (targetIdx < 0 || targetIdx === curIdx) return;
+      if (nearestIdx === curIdx) return;
+      // Require target slot center to be meaningfully closer than current slot center (hysteresis)
+      if (nearestDist + HYSTERESIS_PX >= distToCur) return;
+
+      const now = Date.now();
+      if (now - s.lastSwapAt < SWAP_COOLDOWN_MS) return;
+
+      const targetIdx = nearestIdx;
 
       // Snapshot sibling rects before updating preview order for FLIP animation
       const prevRects = new Map<string, DOMRect>();
@@ -401,6 +398,7 @@ export default function SortableNodeGrid({
                 else slotElsRef.current.delete(client.uuid);
               }}
               className={`sortable-node-slot${isPlaceholder ? ' is-placeholder' : ''}`}
+              style={isPlaceholder ? { opacity: 0.22 } : undefined}
               draggable={false}
               onDragStart={(e) => {
                 e.preventDefault();

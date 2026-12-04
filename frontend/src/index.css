@@ -6951,8 +6951,11 @@ body.is-node-dragging * {
   pointer-events: none;
   will-change: transform;
   transform-origin: center center;
-  filter: drop-shadow(0 22px 38px rgba(31, 38, 135, 0.26));
-  opacity: 0.98;
+  border-radius: var(--monitor-card-radius, 12px);
+  background: var(--monitor-panel-strong, rgba(255, 255, 255, 0.94));
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  box-shadow: 0 22px 46px rgba(31, 38, 135, 0.24), 0 0 0 1.5px color-mix(in srgb, var(--monitor-accent, #7c3aed) 38%, transparent);
 }
 
 .sortable-node-overlay > * {
