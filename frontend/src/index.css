@@ -6938,9 +6938,9 @@ body.is-node-dragging * {
 }
 
 .sortable-node-slot.is-placeholder > * {
-  opacity: 0.16;
-  pointer-events: none;
-  filter: grayscale(0.4);
+  opacity: 0.14 !important;
+  pointer-events: none !important;
+  filter: grayscale(0.5);
 }
 
 .sortable-node-overlay {
@@ -6951,8 +6951,8 @@ body.is-node-dragging * {
   pointer-events: none;
   will-change: transform;
   transform-origin: center center;
-  filter: drop-shadow(0 22px 38px rgba(31, 38, 135, 0.24));
-  opacity: 0.96;
+  filter: drop-shadow(0 22px 38px rgba(31, 38, 135, 0.26));
+  opacity: 0.98;
 }
 
 .sortable-node-overlay > * {

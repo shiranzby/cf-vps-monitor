@@ -10,8 +10,9 @@ interface SortableNodeGridProps {
   onReorder: (orderedUuids: string[]) => void;
 }
 
-const LONG_PRESS_MS = 220;
-const MOVE_CANCEL_PX = 8;
+const TOUCH_LONG_PRESS_MS = 180;
+const MOUSE_DRAG_START_PX = 6;
+const TOUCH_MOVE_CANCEL_PX = 8;
 const SWAP_COOLDOWN_MS = 110;
 const CORE_INSET_RATIO = 0.14; // 14% inset per side -> 72% core hit zone, 28% deadzone across gap
 
@@ -50,6 +51,8 @@ export default function SortableNodeGrid({
   const sessionRef = useRef<{
     pendingTimer: number | null;
     pendingUuid: string | null;
+    pendingPointerType: string;
+    pendingInitialUuids: string[];
     pointerId: number | null;
     startX: number;
     startY: number;
@@ -58,6 +61,8 @@ export default function SortableNodeGrid({
     activeUuid: string | null;
     offsetX: number;
     offsetY: number;
+    cardWidth: number;
+    cardHeight: number;
     slotRects: DOMRect[];
     currentOrder: string[];
     initialOrder: string[];
@@ -65,6 +70,8 @@ export default function SortableNodeGrid({
   }>({
     pendingTimer: null,
     pendingUuid: null,
+    pendingPointerType: 'mouse',
+    pendingInitialUuids: [],
     pointerId: null,
     startX: 0,
     startY: 0,
@@ -73,6 +80,8 @@ export default function SortableNodeGrid({
     activeUuid: null,
     offsetX: 0,
     offsetY: 0,
+    cardWidth: 0,
+    cardHeight: 0,
     slotRects: [],
     currentOrder: [],
     initialOrder: [],
@@ -131,6 +140,39 @@ export default function SortableNodeGrid({
       s.pendingTimer = null;
     }
     s.pendingUuid = null;
+    s.pendingInitialUuids = [];
+  }, []);
+
+  const activateDrag = useCallback((uuid: string, initialUuids: string[]) => {
+    const s = sessionRef.current;
+    const cardEl = slotElsRef.current.get(uuid);
+    if (!cardEl) return false;
+
+    const slotRects: DOMRect[] = [];
+    for (const id of initialUuids) {
+      const el = slotElsRef.current.get(id);
+      if (el) slotRects.push(el.getBoundingClientRect());
+    }
+    if (slotRects.length !== initialUuids.length) return false;
+
+    const cardRect = cardEl.getBoundingClientRect();
+    s.activeUuid = uuid;
+    s.pendingUuid = null;
+    s.pendingInitialUuids = [];
+    s.offsetX = s.startX - cardRect.left;
+    s.offsetY = s.startY - cardRect.top;
+    s.cardWidth = cardRect.width;
+    s.cardHeight = cardRect.height;
+    s.slotRects = slotRects;
+    s.initialOrder = initialUuids;
+    s.currentOrder = initialUuids.slice();
+    s.lastSwapAt = 0;
+
+    document.body.classList.add('is-node-dragging');
+    setDragBoxSize({ width: cardRect.width, height: cardRect.height });
+    setPreviewOrder(initialUuids.slice());
+    setDragUuid(uuid);
+    return true;
   }, []);
 
   const updateOverlayPosition = useCallback((clientX: number, clientY: number) => {
@@ -180,14 +222,25 @@ export default function SortableNodeGrid({
       s.lastX = e.clientX;
       s.lastY = e.clientY;
 
-      // Cancel long-press if user starts scrolling/dragging before threshold
-      if (s.pendingTimer !== null && s.activeUuid === null) {
+      // Before drag activates:
+      // - Mouse: start dragging immediately once moved >= 6px (no delay!)
+      // - Touch: cancel long-press if user starts scrolling (>8px before 180ms)
+      if (s.pendingUuid !== null && s.activeUuid === null) {
         const dist = Math.hypot(e.clientX - s.startX, e.clientY - s.startY);
-        if (dist > MOVE_CANCEL_PX) {
-          clearPendingTimer();
-          s.pointerId = null;
+        if (s.pendingPointerType === 'touch') {
+          if (dist > TOUCH_MOVE_CANCEL_PX) {
+            clearPendingTimer();
+            s.pointerId = null;
+          }
+          return;
         }
-        return;
+        if (dist >= MOUSE_DRAG_START_PX) {
+          const uuid = s.pendingUuid;
+          const initialUuids = s.pendingInitialUuids.slice();
+          if (!activateDrag(uuid, initialUuids)) return;
+        } else {
+          return;
+        }
       }
 
       if (s.activeUuid === null) return;
@@ -198,16 +251,18 @@ export default function SortableNodeGrid({
       const curIdx = s.currentOrder.indexOf(s.activeUuid);
       if (curIdx < 0 || curIdx >= s.slotRects.length) return;
 
-      const px = e.clientX;
-      const py = e.clientY;
+      // Use the floating card's center (not raw pointer Y) so grabbing the card header
+      // and dragging horizontally always hits sibling slots cleanly while keeping the 28% deadzone.
+      const cx = e.clientX - s.offsetX + s.cardWidth / 2;
+      const cy = e.clientY - s.offsetY + s.cardHeight / 2;
 
-      // 1. If pointer is still inside current static slot, never oscillate
+      // 1. If floating card center is still inside current static slot, never oscillate
       const curRect = s.slotRects[curIdx];
       if (
-        px >= curRect.left &&
-        px <= curRect.right &&
-        py >= curRect.top &&
-        py <= curRect.bottom
+        cx >= curRect.left &&
+        cx <= curRect.right &&
+        cy >= curRect.top &&
+        cy <= curRect.bottom
       ) {
         return;
       }
@@ -224,10 +279,10 @@ export default function SortableNodeGrid({
         const padX = rect.width * CORE_INSET_RATIO;
         const padY = rect.height * CORE_INSET_RATIO;
         if (
-          px >= rect.left + padX &&
-          px <= rect.right - padX &&
-          py >= rect.top + padY &&
-          py <= rect.bottom - padY
+          cx >= rect.left + padX &&
+          cx <= rect.right - padX &&
+          cy >= rect.top + padY &&
+          cy <= rect.bottom - padY
         ) {
           targetIdx = i;
           break;
@@ -254,14 +309,14 @@ export default function SortableNodeGrid({
     const handlePointerUp = (e: PointerEvent) => {
       const s = sessionRef.current;
       if (s.pointerId !== null && e.pointerId !== s.pointerId) return;
-      if (s.activeUuid !== null || s.pendingTimer !== null) {
+      if (s.activeUuid !== null || s.pendingUuid !== null || s.pendingTimer !== null) {
         finishDrag(true);
       }
     };
 
     const handlePointerCancel = () => {
       const s = sessionRef.current;
-      if (s.activeUuid !== null || s.pendingTimer !== null) {
+      if (s.activeUuid !== null || s.pendingUuid !== null || s.pendingTimer !== null) {
         finishDrag(false);
       }
     };
@@ -284,7 +339,7 @@ export default function SortableNodeGrid({
       clearPendingTimer();
       document.body.classList.remove('is-node-dragging');
     };
-  }, [clearPendingTimer, finishDrag, updateOverlayPosition]);
+  }, [activateDrag, clearPendingTimer, finishDrag, updateOverlayPosition]);
 
   // Position floating overlay on first frame after activation
   useLayoutEffect(() => {
@@ -300,42 +355,24 @@ export default function SortableNodeGrid({
 
     clearPendingTimer();
     const s = sessionRef.current;
+    const initialUuids = nodes.map((n) => n.uuid);
     s.pointerId = e.pointerId;
     s.pendingUuid = uuid;
+    s.pendingPointerType = e.pointerType || 'mouse';
+    s.pendingInitialUuids = initialUuids;
     s.startX = e.clientX;
     s.startY = e.clientY;
     s.lastX = e.clientX;
     s.lastY = e.clientY;
 
-    const initialUuids = nodes.map((n) => n.uuid);
-
-    s.pendingTimer = window.setTimeout(() => {
-      s.pendingTimer = null;
-      const cardEl = slotElsRef.current.get(uuid);
-      if (!cardEl) return;
-
-      // Capture STATIC slot rects in current grid order before any card moves
-      const slotRects: DOMRect[] = [];
-      for (const id of initialUuids) {
-        const el = slotElsRef.current.get(id);
-        if (el) slotRects.push(el.getBoundingClientRect());
-      }
-      if (slotRects.length !== initialUuids.length) return;
-
-      const cardRect = cardEl.getBoundingClientRect();
-      s.activeUuid = uuid;
-      s.offsetX = s.lastX - cardRect.left;
-      s.offsetY = s.lastY - cardRect.top;
-      s.slotRects = slotRects;
-      s.initialOrder = initialUuids;
-      s.currentOrder = initialUuids.slice();
-      s.lastSwapAt = 0;
-
-      document.body.classList.add('is-node-dragging');
-      setDragBoxSize({ width: cardRect.width, height: cardRect.height });
-      setPreviewOrder(initialUuids.slice());
-      setDragUuid(uuid);
-    }, LONG_PRESS_MS);
+    // Touch keeps a brief 180ms hold so vertical page scrolling isn't hijacked;
+    // Mouse activates immediately on >=6px drag with zero delay.
+    if (e.pointerType === 'touch') {
+      s.pendingTimer = window.setTimeout(() => {
+        s.pendingTimer = null;
+        activateDrag(uuid, initialUuids);
+      }, TOUCH_LONG_PRESS_MS);
+    }
   };
 
   const handleClickCapture = (e: React.MouseEvent) => {
