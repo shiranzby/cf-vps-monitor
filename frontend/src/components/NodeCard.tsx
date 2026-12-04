@@ -243,6 +243,8 @@ export default function NodeCard({
       <Link
         className="node-card-link"
         to={`/instance/${client.uuid}`}
+        draggable={false}
+        onDragStart={(e) => e.preventDefault()}
         onClick={handleCardLinkClick}
         style={{ textDecoration: 'none', color: 'inherit' }}
       >

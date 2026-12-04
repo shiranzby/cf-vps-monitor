@@ -6918,6 +6918,16 @@ body.is-node-dragging * {
   min-width: 0;
   touch-action: pan-y;
   will-change: transform;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-user-drag: none;
+}
+
+.sortable-node-slot .node-card-link,
+.sortable-node-slot img {
+  -webkit-user-drag: none;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .sortable-node-slot.is-placeholder {

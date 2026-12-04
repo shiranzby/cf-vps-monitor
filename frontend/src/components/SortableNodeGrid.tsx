@@ -18,7 +18,7 @@ const CORE_INSET_RATIO = 0.14; // 14% inset per side -> 72% core hit zone, 28% d
 function isInteractiveTarget(target: EventTarget | null): boolean {
   if (!(target instanceof Element)) return false;
   return Boolean(
-    target.closest('a, button, input, textarea, select, [role="button"], .nc-console-btn'),
+    target.closest('button, input, textarea, select, [role="button"], .nc-console-btn, a:not(.node-card-link)'),
   );
 }
 
@@ -364,6 +364,16 @@ export default function SortableNodeGrid({
                 else slotElsRef.current.delete(client.uuid);
               }}
               className={`sortable-node-slot${isPlaceholder ? ' is-placeholder' : ''}`}
+              draggable={false}
+              onDragStart={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+              }}
+              onMouseDown={(e) => {
+                if (e.button === 0 && !isInteractiveTarget(e.target)) {
+                  e.preventDefault();
+                }
+              }}
               onPointerDown={(e) => handleSlotPointerDown(client.uuid, e)}
               onContextMenu={(e) => {
                 if (sessionRef.current.activeUuid !== null) e.preventDefault();
