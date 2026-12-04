@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math"
 	"net"
 	"net/http"
 	"net/url"
@@ -1327,14 +1328,28 @@ func runWebSocketReporter() {
 	pingState := newPingReportState()
 	defer pingState.close()
 
+	consecutiveFailures := 0
 	for {
 		conn, err := connectWebSocket(endpoint, token)
 		if err != nil {
+			consecutiveFailures++
 			delay := webSocketReconnectDelay(err)
+			if delay < time.Minute && consecutiveFailures > 1 {
+				shift := consecutiveFailures - 1
+				if shift > 4 {
+					shift = 4
+				}
+				backedOff := delay * time.Duration(1<<shift)
+				if backedOff > time.Minute {
+					backedOff = time.Minute
+				}
+				delay = backedOff
+			}
 			log.Printf("WebSocket connect failed: %v; reconnecting in %s", err, delay)
 			time.Sleep(delay)
 			continue
 		}
+		consecutiveFailures = 0
 
 		log.Println("WebSocket connected")
 		err = runWebSocketSession(
@@ -3035,9 +3050,37 @@ func (t *trafficResetTracker) save() {
 }
 
 var (
-	globalGPUDetails []GPUInfo
-	gpuDetailsMu     sync.Mutex
+	globalGPUDetails      []GPUInfo
+	gpuDetailsMu          sync.Mutex
+	containerLoadMu       sync.Mutex
+	containerLoadEWMA     float64
+	containerLoadSampleAt time.Time
 )
+
+func estimateContainerLoad1m(cpuPercent float64, now time.Time) float64 {
+	cores := float64(runtime.NumCPU())
+	if cores < 1 {
+		cores = 1
+	}
+	instant := (cpuPercent / 100.0) * cores
+	if instant < 0 || math.IsNaN(instant) || math.IsInf(instant, 0) {
+		instant = 0
+	}
+	containerLoadMu.Lock()
+	defer containerLoadMu.Unlock()
+	if containerLoadSampleAt.IsZero() {
+		containerLoadEWMA = instant
+	} else {
+		dt := now.Sub(containerLoadSampleAt).Seconds()
+		if dt <= 0 {
+			dt = 1
+		}
+		alpha := 1.0 - math.Exp(-dt/60.0)
+		containerLoadEWMA = containerLoadEWMA*(1.0-alpha) + instant*alpha
+	}
+	containerLoadSampleAt = now
+	return math.Round(containerLoadEWMA*100) / 100
+}
 
 func collectReportWithInterval(intervalSec int) Report {
 	now := time.Now()
@@ -3055,8 +3098,14 @@ func collectReportWithInterval(intervalSec int) Report {
 			r.SwapTotal = int64(memory.swapTotal)
 		}
 	}
-	if loadInfo, err := load.Avg(); err == nil && loadAverageReportable() {
-		value := loadInfo.Load1
+	if loadAverageReportable() {
+		if loadInfo, err := load.Avg(); err == nil {
+			value := loadInfo.Load1
+			r.Load = &value
+		}
+	} else {
+		// LXC 容器宿主机 /proc/loadavg 穿透时，改用容器自身 CPU 利用率的 1 分钟指数加权平均估算本地负载
+		value := estimateContainerLoad1m(r.CPU, now)
 		r.Load = &value
 	}
 	r.Temp = nodeMetrics.temperature(context.Background())

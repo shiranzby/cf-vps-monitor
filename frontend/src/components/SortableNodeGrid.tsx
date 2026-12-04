@@ -66,6 +66,8 @@ export default function SortableNodeGrid({
     offsetY: number;
     cardWidth: number;
     cardHeight: number;
+    scrollX: number;
+    scrollY: number;
     slotRects: DOMRect[];
     currentOrder: string[];
     initialOrder: string[];
@@ -85,6 +87,8 @@ export default function SortableNodeGrid({
     offsetY: 0,
     cardWidth: 0,
     cardHeight: 0,
+    scrollX: 0,
+    scrollY: 0,
     slotRects: [],
     currentOrder: [],
     initialOrder: [],
@@ -166,6 +170,8 @@ export default function SortableNodeGrid({
     s.offsetY = s.startY - cardRect.top;
     s.cardWidth = cardRect.width;
     s.cardHeight = cardRect.height;
+    s.scrollX = window.scrollX;
+    s.scrollY = window.scrollY;
     s.slotRects = slotRects;
     s.initialOrder = initialUuids;
     s.currentOrder = initialUuids.slice();
@@ -324,15 +330,38 @@ export default function SortableNodeGrid({
       }
     };
 
+    const handleScroll = () => {
+      const s = sessionRef.current;
+      if (s.activeUuid === null || s.slotRects.length === 0) return;
+      const dx = s.scrollX - window.scrollX;
+      const dy = s.scrollY - window.scrollY;
+      if (dx === 0 && dy === 0) return;
+      s.scrollX = window.scrollX;
+      s.scrollY = window.scrollY;
+      s.slotRects = s.slotRects.map(
+        (r) => new DOMRect(r.left + dx, r.top + dy, r.width, r.height),
+      );
+    };
+
+    const handleResize = () => {
+      if (sessionRef.current.activeUuid !== null) {
+        finishDrag(false);
+      }
+    };
+
     window.addEventListener('pointermove', handlePointerMove, { passive: false });
     window.addEventListener('pointerup', handlePointerUp);
     window.addEventListener('pointercancel', handlePointerCancel);
     window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    window.addEventListener('resize', handleResize);
     return () => {
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('pointerup', handlePointerUp);
       window.removeEventListener('pointercancel', handlePointerCancel);
       window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('scroll', handleScroll);
+      window.removeEventListener('resize', handleResize);
       clearPendingTimer();
       document.body.classList.remove('is-node-dragging');
     };

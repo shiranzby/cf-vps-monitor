@@ -303,6 +303,10 @@ export default function Index() {
       loadClients();
     };
     const refreshPublicClients = (detail?: PublicDataUpdateDetail) => {
+      if (detail?.clients?.upsert?.some((item) => typeof (item as { sort_order?: unknown })?.sort_order === 'number')) {
+        setCustomOrderUuids([]);
+        setLocalStorageItem(NODE_ORDER_STORAGE_KEY, '[]');
+      }
       setClients((current) => current === undefined ? undefined : applyPublicClientUpdate(current, detail, isAuthenticated));
       if (detail?.clients) {
         // A delta cannot replace the pending full list. Replay it after that

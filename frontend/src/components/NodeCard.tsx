@@ -167,8 +167,14 @@ export default function NodeCard({
   const disk = diskUsagePresentation(d, client.disk_total);
   const memPct = memory.percent;
   const diskPct = disk.percent;
-  const loadVal = metricNumber(d.load);
+  const rawLoadVal = metricNumber(d.load);
   const cpuCores = Math.max(1, Number(client.cpu_cores) || 1);
+  const loadEstimated = rawLoadVal === null && online && cpuPct !== null;
+  const loadVal = rawLoadVal !== null
+    ? rawLoadVal
+    : loadEstimated
+      ? Number(((cpuPct / 100) * cpuCores).toFixed(2))
+      : null;
   const loadPct = loadVal !== null ? clampPercent((loadVal / cpuCores) * 100) : null;
 
   const totalUp = metricNumber(d.net_total_up);
@@ -376,17 +382,22 @@ export default function NodeCard({
               <SegmentedBar percent={diskPct} segments={16} tone="orange" />
             </div>
 
-            <div className="nc-v2-metric-item" title="系统 1 分钟平均负载">
+            <div
+              className="nc-v2-metric-item"
+              title={loadEstimated ? 'LXC 容器宿主机 loadavg 穿透，已按容器 CPU 利用率估算负载' : `系统 1 分钟平均负载（${cpuCores} 核）`}
+            >
               <div className="nc-v2-metric-head">
                 <span className="nc-v2-metric-label">
                   <Gauge size={14} />
-                  负载
+                  {loadEstimated ? '负载≈' : '负载'}
                 </span>
                 <span className="nc-v2-metric-val">
                   <strong>{loadVal !== null ? loadVal.toFixed(2) : '—'}</strong>
                 </span>
               </div>
-              <div className="nc-v2-metric-sub">&nbsp;</div>
+              <div className="nc-v2-metric-sub">
+                {loadEstimated ? `容器估算 · ${cpuCores}C` : `1m · ${cpuCores}C`}
+              </div>
               <SegmentedBar percent={loadPct} segments={16} tone="pink" />
             </div>
           </div>
