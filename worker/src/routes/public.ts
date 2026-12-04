@@ -1707,4 +1707,113 @@ publicRoutes.get('/live', async (c) => {
   }
 });
 
+// KKCE 三网/分区域全国延迟摘要（边缘与内存双缓存 5 分钟，零 DO 消耗）
+const KKCE_SUMMARY_CACHE_MS = 5 * 60 * 1000;
+const KKCE_DEFAULT_MONITORS = ['hz-vps', 'hk-vps', 'sg-vps', 'oregon-vps', 'iowa-vps'];
+const KKCE_NORTH_PROVINCES = new Set(['北京', '天津', '河北', '山西', '内蒙古', '辽宁', '吉林', '黑龙江']);
+const KKCE_EAST_PROVINCES = new Set(['上海', '江苏', '浙江', '安徽', '福建', '江西', '山东']);
+const KKCE_SOUTH_PROVINCES = new Set(['广东', '广西', '海南', '湖南', '湖北', '河南', '四川', '重庆', '贵州', '云南']);
+
+type KkceBucket = { avgMs: number | null; lossPct: number; count: number };
+type KkceNodeSummary = {
+  monitorId: string;
+  name: string;
+  target: string;
+  measuredAt: string | null;
+  cnAvgMs: number | null;
+  cnLossPct: number;
+  cnCount: number;
+  isps: { ct: KkceBucket | null; cu: KkceBucket | null; cm: KkceBucket | null };
+  regions: { north: KkceBucket | null; east: KkceBucket | null; south: KkceBucket | null };
+};
+
+let kkceSummaryCache: { value: { byName: Record<string, KkceNodeSummary>; byTarget: Record<string, KkceNodeSummary>; updatedAt: string }; expiresAt: number } | null = null;
+
+function summarizeKkceBucket(rows: Array<Record<string, unknown>>): KkceBucket | null {
+  if (!rows.length) return null;
+  let msSum = 0;
+  let msCount = 0;
+  let lossSum = 0;
+  for (const row of rows) {
+    const avg = Number(row.avg_ms);
+    if (Number.isFinite(avg) && avg > 0) {
+      msSum += avg;
+      msCount += 1;
+    }
+    const loss = Number(row.loss_percent);
+    lossSum += Number.isFinite(loss) ? Math.max(0, Math.min(100, loss)) : (Number.isFinite(avg) && avg > 0 ? 0 : 100);
+  }
+  return {
+    avgMs: msCount > 0 ? Math.round((msSum / msCount) * 10) / 10 : null,
+    lossPct: Math.round((lossSum / rows.length) * 10) / 10,
+    count: rows.length,
+  };
+}
+
+publicRoutes.get('/kkce-summary', async (c) => {
+  const now = Date.now();
+  if (kkceSummaryCache && kkceSummaryCache.expiresAt > now) {
+    c.header('Cache-Control', 'public, max-age=180, s-maxage=300');
+    return c.json(kkceSummaryCache.value);
+  }
+  const envUrl = (c.env as unknown as Record<string, unknown>).KKCE_OBSERVER_URL;
+  const baseUrl = String(typeof envUrl === 'string' && envUrl.trim() ? envUrl : 'https://iptest.shyapi.de5.net').replace(/\/+$/, '');
+  const byName: Record<string, KkceNodeSummary> = {};
+  const byTarget: Record<string, KkceNodeSummary> = {};
+
+  const settled = await Promise.allSettled(
+    KKCE_DEFAULT_MONITORS.map(async (monitorId) => {
+      const resp = await fetch(`${baseUrl}/api/current?monitor_id=${encodeURIComponent(monitorId)}`, {
+        headers: { 'User-Agent': 'CF-VPS-Monitor/2.0' },
+        signal: AbortSignal.timeout(7000),
+      });
+      if (!resp.ok) return null;
+      const body = await resp.json() as Record<string, unknown>;
+      const result = (body.latest_result || body.last_success || body.last_result) as Record<string, unknown> | undefined;
+      const rows = Array.isArray(result?.rows) ? (result.rows as Array<Record<string, unknown>>) : [];
+      if (!rows.length) return null;
+
+      const cnRows = rows.filter((row) => String(row.node_country || '').includes('中国') && !String(row.node_province || '').match(/香港|澳门|台湾/));
+      const baseRows = cnRows.length ? cnRows : rows;
+      const cnBucket = summarizeKkceBucket(baseRows);
+
+      const ispText = (row: Record<string, unknown>) => `${row.node_isp || ''} ${row.node_name || ''} ${row.node_area_name || ''}`;
+      const ct = summarizeKkceBucket(baseRows.filter((row) => ispText(row).includes('电信')));
+      const cu = summarizeKkceBucket(baseRows.filter((row) => ispText(row).includes('联通')));
+      const cm = summarizeKkceBucket(baseRows.filter((row) => ispText(row).includes('移动')));
+
+      const north = summarizeKkceBucket(baseRows.filter((row) => KKCE_NORTH_PROVINCES.has(String(row.node_province || ''))));
+      const east = summarizeKkceBucket(baseRows.filter((row) => KKCE_EAST_PROVINCES.has(String(row.node_province || ''))));
+      const south = summarizeKkceBucket(baseRows.filter((row) => KKCE_SOUTH_PROVINCES.has(String(row.node_province || ''))));
+
+      const summary: KkceNodeSummary = {
+        monitorId,
+        name: String(body.name || monitorId),
+        target: String(body.target || ''),
+        measuredAt: typeof result?.measured_at === 'string' ? result.measured_at : (typeof body.updated_at === 'string' ? body.updated_at : null),
+        cnAvgMs: cnBucket?.avgMs ?? null,
+        cnLossPct: cnBucket?.lossPct ?? 0,
+        cnCount: cnBucket?.count ?? 0,
+        isps: { ct, cu, cm },
+        regions: { north, east, south },
+      };
+      return summary;
+    }),
+  );
+
+  for (const item of settled) {
+    if (item.status === 'fulfilled' && item.value) {
+      const s = item.value;
+      byName[s.name.trim().toLowerCase()] = s;
+      byName[s.monitorId.trim().toLowerCase()] = s;
+      if (s.target) byTarget[s.target.trim()] = s;
+    }
+  }
+
+  const payload = { byName, byTarget, updatedAt: new Date(now).toISOString() };
+  kkceSummaryCache = { value: payload, expiresAt: now + KKCE_SUMMARY_CACHE_MS };
+  c.header('Cache-Control', 'public, max-age=180, s-maxage=300');
+  return c.json(payload);
+});
+
 export { publicRoutes, generateToken, hashPassword, verifyPassword };

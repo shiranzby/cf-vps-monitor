@@ -42,6 +42,8 @@ import {
   type PingTaskCardSummary,
 } from '../utils/pingCardSummary';
 
+import { type KkceNodeSummary } from '../hooks/useKkceSummaries';
+
 interface NodeCardProps {
   client: ClientInfo;
   live?: Partial<LiveRecord>;
@@ -50,6 +52,14 @@ interface NodeCardProps {
   lastReportTime?: number;
   includeHidden?: boolean;
   pingSummaries?: PingTaskCardSummary[];
+  kkceSummary?: KkceNodeSummary | null;
+}
+
+function kkceTone(ms: number | null | undefined): 'good' | 'warn' | 'bad' | 'muted' {
+  if (ms === null || ms === undefined || !Number.isFinite(ms)) return 'muted';
+  if (ms < 80) return 'good';
+  if (ms < 160) return 'warn';
+  return 'bad';
 }
 
 function clampPercent(value: number) {
@@ -153,6 +163,7 @@ export default function NodeCard({
   lastReportTime,
   includeHidden = false,
   pingSummaries = [],
+  kkceSummary = null,
 }: NodeCardProps) {
   const isMobile = useIsMobile();
   const defaultLive: Partial<LiveRecord> = {
@@ -554,6 +565,42 @@ export default function NodeCard({
               </div>
             </>
           )}
+
+          {kkceSummary && kkceSummary.cnAvgMs !== null && (() => {
+            const hasIsps = Boolean(kkceSummary.isps.ct || kkceSummary.isps.cu || kkceSummary.isps.cm);
+            const items = hasIsps
+              ? [
+                  { label: '电信', bucket: kkceSummary.isps.ct },
+                  { label: '联通', bucket: kkceSummary.isps.cu },
+                  { label: '移动', bucket: kkceSummary.isps.cm },
+                ]
+              : [
+                  { label: '华北', bucket: kkceSummary.regions.north },
+                  { label: '华东', bucket: kkceSummary.regions.east },
+                  { label: '华南', bucket: kkceSummary.regions.south },
+                ];
+            const measuredText = kkceSummary.measuredAt
+              ? new Date(kkceSummary.measuredAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
+              : '';
+            return (
+              <>
+                <div className="nc-v2-divider" />
+                <div
+                  className="nc-kkce-strip"
+                  title={`KKCE 全国 ${kkceSummary.cnCount} 测点 · 均延迟 ${kkceSummary.cnAvgMs}ms · 丢包 ${kkceSummary.cnLossPct}%${measuredText ? ` · 更新 ${measuredText}` : ''}`}
+                >
+                  <span className={`nc-kkce-pill is-${kkceTone(kkceSummary.cnAvgMs)}`}>
+                    全国 <strong>{Math.round(kkceSummary.cnAvgMs)}</strong>ms
+                  </span>
+                  {items.map((item) => item.bucket?.avgMs != null ? (
+                    <span key={item.label} className={`nc-kkce-pill is-${kkceTone(item.bucket.avgMs)}`}>
+                      {item.label} <strong>{Math.round(item.bucket.avgMs)}</strong>ms
+                    </span>
+                  ) : null)}
+                </div>
+              </>
+            );
+          })()}
 
           <div className="nc-v2-divider" />
 

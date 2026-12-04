@@ -23,6 +23,7 @@ import { subscribeWebsiteMonitorsUpdated, type WebsiteMonitorsUpdateDetail } fro
 import { notifyPublicDataReady, subscribePublicDataUpdated } from '../utils/publicDataEvents';
 import type { PublicDataUpdateDetail } from '../utils/publicDataEvents';
 import { useNodePingSummaries } from '../hooks/useNodePingSummaries';
+import { resolveKkceSummary, useKkceSummaries } from '../hooks/useKkceSummaries';
 
 const NodeCard = React.lazy(() => import('../components/NodeCard'));
 const NodeDisplay = React.lazy(() => import('../components/NodeDisplay'));
@@ -199,6 +200,7 @@ export function ApiUnavailableNotice({ error }: { error: string }) {
 }
 
 const NODE_ORDER_STORAGE_KEY = 'cf-monitor-node-order-v1';
+const NODE_GROUP_ORDER_STORAGE_KEY = 'cf-monitor-node-group-orders-v1';
 
 function readStoredNodeOrder(): string[] {
   try {
@@ -211,9 +213,21 @@ function readStoredNodeOrder(): string[] {
   }
 }
 
+function readStoredGroupOrders(): Record<string, string[]> {
+  try {
+    const raw = getLocalStorageItem(NODE_GROUP_ORDER_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, string[]> : {};
+  } catch {
+    return {};
+  }
+}
+
 export default function Index() {
   const apiFetch = useApi();
   const [customOrderUuids, setCustomOrderUuids] = useState<string[]>(() => readStoredNodeOrder());
+  const [groupOrders, setGroupOrders] = useState<Record<string, string[]>>(() => readStoredGroupOrders());
   const location = useLocation();
   const { authLoading, isAuthenticated } = useAuth();
   const { liveData, error, snapshotReady, clientMetadata: clients, setClientMetadata: setClients } = useLiveData();
@@ -457,7 +471,15 @@ export default function Index() {
       .map((client, idx) => ({ ...client, sort_order: idx + 1 }));
   }, [mergedClients, customOrderUuids]);
 
-  const handleCardReorder = useCallback((orderedVisibleUuids: string[]) => {
+  const handleCardReorder = useCallback((orderedVisibleUuids: string[], activeGroup = 'all') => {
+    if (activeGroup && activeGroup !== 'all') {
+      setGroupOrders((prev) => {
+        const next = { ...prev, [activeGroup]: orderedVisibleUuids };
+        setLocalStorageItem(NODE_GROUP_ORDER_STORAGE_KEY, JSON.stringify(next));
+        return next;
+      });
+    }
+
     const visibleSet = new Set(orderedVisibleUuids);
     let cursor = 0;
     const fullOrderedUuids = displayClients.map((client) =>
@@ -486,6 +508,7 @@ export default function Index() {
     monitorMode === 'servers' ? displayClients : undefined,
     isAuthenticated,
   );
+  const kkceSummaryMap = useKkceSummaries(monitorMode === 'servers');
 
   const stats = useMemo(() => {
     return getNodeStatsSummary(displayClients, liveMap);
@@ -495,25 +518,39 @@ export default function Index() {
 
   const statusCards = buildDashboardStatusCards(stats);
 
-  const renderGrid = (nodes: ClientInfo[], ld: LiveDataMap) => (
-    <SortableNodeGrid
-      nodes={nodes}
-      className="node-card-grid"
-      style={nodeCardGridStyle}
-      onReorder={handleCardReorder}
-      renderCard={(client) => (
-        <NodeCard
-          client={client}
-          live={getNodeDisplayRecord(client.uuid, ld)}
-          online={ld.online.includes(client.uuid)}
-          status={getNodeStatus(client.uuid, ld)}
-          lastReportTime={getNodeLastReportTime(client.uuid, ld)}
-          includeHidden={isAuthenticated}
-          pingSummaries={pingSummariesByClient[client.uuid]}
-        />
-      )}
-    />
-  );
+  const renderGrid = (nodes: ClientInfo[], ld: LiveDataMap, selectedGroup = 'all') => {
+    const groupOrder = selectedGroup !== 'all' ? groupOrders[selectedGroup] : undefined;
+    const orderedForGroup = groupOrder && groupOrder.length > 0
+      ? nodes.slice().sort((a, b) => {
+          const ia = groupOrder.indexOf(a.uuid);
+          const ib = groupOrder.indexOf(b.uuid);
+          if (ia >= 0 && ib >= 0) return ia - ib;
+          if (ia >= 0) return -1;
+          if (ib >= 0) return 1;
+          return 0;
+        })
+      : nodes;
+    return (
+      <SortableNodeGrid
+        nodes={orderedForGroup}
+        className="node-card-grid"
+        style={nodeCardGridStyle}
+        onReorder={(orderedUuids) => handleCardReorder(orderedUuids, selectedGroup)}
+        renderCard={(client) => (
+          <NodeCard
+            client={client}
+            live={getNodeDisplayRecord(client.uuid, ld)}
+            online={ld.online.includes(client.uuid)}
+            status={getNodeStatus(client.uuid, ld)}
+            lastReportTime={getNodeLastReportTime(client.uuid, ld)}
+            includeHidden={isAuthenticated}
+            pingSummaries={pingSummariesByClient[client.uuid]}
+            kkceSummary={resolveKkceSummary(client, kkceSummaryMap)}
+          />
+        )}
+      />
+    );
+  };
 
   return (
     <div className="monitor-dashboard-page">

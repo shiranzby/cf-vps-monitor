@@ -3257,4 +3257,93 @@ adminRoutes.post('/test/sendMessage', async (c) => {
   }
 });
 
+// 配额水位与存储健康自观测（5 分钟内存缓存，避免增加额外 DO/DB 写入）
+const QUOTA_STATUS_CACHE_MS = 5 * 60 * 1000;
+let quotaStatusCache: { value: Record<string, unknown>; expiresAt: number } | null = null;
+
+adminRoutes.get('/quota-status', async (c) => {
+  const force = c.req.query('fresh') === '1';
+  const now = Date.now();
+  if (!force && quotaStatusCache && quotaStatusCache.expiresAt > now) {
+    return c.json({ ...quotaStatusCache.value, cached: true });
+  }
+  const database = getDatabase(c.env);
+  const [clients, settings] = await Promise.all([
+    db.listClients(database).catch(() => []),
+    db.getSettingsByKeys(database, [
+      'live_poll_active_interval_sec',
+      'live_poll_idle_interval_sec',
+      'ping_record_persist_interval_sec',
+    ]).catch(() => ({} as Record<string, string>)),
+  ]);
+
+  let onlineCount = 0;
+  let doHealthy = true;
+  try {
+    const resp = await c.env.LIVE_DATA
+      .get(c.env.LIVE_DATA.idFromName('global'))
+      .fetch(new Request('https://do/live?include_hidden=1', { method: 'GET' }));
+    if (resp.ok) {
+      const snap = await resp.json() as { online?: unknown[] };
+      onlineCount = Array.isArray(snap?.online) ? snap.online.length : 0;
+    } else {
+      doHealthy = false;
+    }
+  } catch {
+    doHealthy = false;
+  }
+
+  let storageCounts: Record<string, number> | null = null;
+  try {
+    const baseUrl = String(c.env.SUPABASE_URL || '').replace(/\/+$/, '');
+    const apiKey = String(c.env.SUPABASE_SECRET_KEY || c.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+    if (baseUrl && apiKey) {
+      const rpcResp = await fetch(`${baseUrl}/rest/v1/rpc/cfm_history_storage_counts`, {
+        method: 'POST',
+        headers: {
+          apikey: apiKey,
+          Authorization: `Bearer ${apiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: '{}',
+        signal: AbortSignal.timeout(5000),
+      });
+      if (rpcResp.ok) {
+        const raw = await rpcResp.json() as unknown;
+        const row = Array.isArray(raw) ? raw[0] : raw;
+        if (row && typeof row === 'object') {
+          storageCounts = row as Record<string, number>;
+        }
+      }
+    }
+  } catch {
+    storageCounts = null;
+  }
+
+  // 按每台在线节点 120s 上报 (720 次/日 × ~2 行写入) + Cron */5 (288 次/日 × 2 行) + 前端浏览余量估算
+  const activeNodes = Math.max(onlineCount, clients.length);
+  const estimatedDailyDoWrites = activeNodes * 720 * 2 + 288 * 2 + 600;
+  const dailyDoWriteLimit = 100_000;
+  const usagePercent = Math.min(100, Math.round((estimatedDailyDoWrites / dailyDoWriteLimit) * 1000) / 10);
+  const status = !doHealthy || usagePercent >= 80 ? 'danger' : usagePercent >= 60 ? 'warn' : 'ok';
+
+  const payload = {
+    status,
+    doHealthy,
+    nodeCount: clients.length,
+    onlineCount,
+    estimatedDailyDoWrites,
+    dailyDoWriteLimit,
+    usagePercent,
+    pollActiveSec: Number(settings.live_poll_active_interval_sec || 15),
+    pollIdleSec: Number(settings.live_poll_idle_interval_sec || 300),
+    pingPersistSec: Number(settings.ping_record_persist_interval_sec || 120),
+    cronExpr: '*/5 * * * *',
+    storageCounts,
+    checkedAt: new Date(now).toISOString(),
+  };
+  quotaStatusCache = { value: payload, expiresAt: now + QUOTA_STATUS_CACHE_MS };
+  return c.json({ ...payload, cached: false });
+});
+
 export { adminRoutes };

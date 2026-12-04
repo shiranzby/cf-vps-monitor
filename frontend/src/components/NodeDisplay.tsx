@@ -9,7 +9,6 @@ import {
   Flex,
   IconButton,
   SegmentedControl,
-  Select,
   Text,
   TextField,
 } from '@radix-ui/themes';
@@ -22,7 +21,7 @@ import { filterMonitorNodes, getNodeGroups, NodeStatusFilter } from '../utils/mo
 interface NodeDisplayProps {
   nodes: ClientInfo[];
   liveData: LiveDataMap;
-  gridRenderer: (nodes: ClientInfo[], liveData: LiveDataMap) => React.ReactNode;
+  gridRenderer: (nodes: ClientInfo[], liveData: LiveDataMap, selectedGroup: string) => React.ReactNode;
   offlinePosition?: 'first' | 'keep' | 'last';
   includeHidden?: boolean;
   loading?: boolean;
@@ -146,19 +145,25 @@ export default function NodeDisplay({
             </Box>
 
             {groups.length > 0 && (
-              <Box className="node-group-filter">
-                <Select.Root value={selectedGroup} onValueChange={setSelectedGroup}>
-                  <Select.Trigger aria-label="分组筛选" />
-                  <Select.Content>
-                    <Select.Item value="all">全部分组</Select.Item>
-                    {groups.map((group) => (
-                      <Select.Item key={group} value={group}>
-                        {group}
-                      </Select.Item>
-                    ))}
-                  </Select.Content>
-                </Select.Root>
-              </Box>
+              <Flex className="node-group-pills" align="center" gap="1" wrap="wrap">
+                <button
+                  type="button"
+                  className={`node-group-pill${selectedGroup === 'all' ? ' is-active' : ''}`}
+                  onClick={() => setSelectedGroup('all')}
+                >
+                  全部
+                </button>
+                {groups.map((group) => (
+                  <button
+                    key={group}
+                    type="button"
+                    className={`node-group-pill${selectedGroup === group ? ' is-active' : ''}`}
+                    onClick={() => setSelectedGroup(group)}
+                  >
+                    {group}
+                  </button>
+                ))}
+              </Flex>
             )}
 
             <Box className="node-filter-spacer" aria-hidden="true" />
@@ -194,7 +199,7 @@ export default function NodeDisplay({
       ) : (
         <>
           {viewMode === 'grid'
-            ? gridRenderer(filteredNodes, liveData)
+            ? gridRenderer(filteredNodes, liveData, selectedGroup)
             : <NodeTable nodes={filteredNodes} liveData={liveData} includeHidden={includeHidden} />}
         </>
       )}

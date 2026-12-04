@@ -599,21 +599,114 @@ function FieldInput({
   );
 }
 
+function extractConsoleUrl(publicRemark: string): { consoleUrl: string; cleanRemark: string } {
+  const text = String(publicRemark || '');
+  const match = text.match(/https?:\/\/[^\s,;|]+/i);
+  if (!match) return { consoleUrl: '', cleanRemark: text };
+  const consoleUrl = match[0];
+  const cleanRemark = text.replace(consoleUrl, '').replace(/\s{2,}/g, ' ').trim();
+  return { consoleUrl, cleanRemark };
+}
+
+function mergeConsoleUrl(consoleUrl: string, cleanRemark: string): string {
+  const url = String(consoleUrl || '').trim();
+  const remark = String(cleanRemark || '').trim();
+  if (url && remark) return `${url} ${remark}`;
+  return url || remark;
+}
+
+type QuotaStatusPayload = {
+  status: 'ok' | 'warn' | 'danger';
+  doHealthy: boolean;
+  nodeCount: number;
+  onlineCount: number;
+  estimatedDailyDoWrites: number;
+  dailyDoWriteLimit: number;
+  usagePercent: number;
+  pollActiveSec: number;
+  pollIdleSec: number;
+  cronExpr: string;
+  storageCounts?: Record<string, number> | null;
+  checkedAt?: string;
+};
+
+function QuotaStatusStrip() {
+  const apiFetch = useApi();
+  const [quota, setQuota] = useState<QuotaStatusPayload | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  const loadQuota = useCallback(async (fresh = false) => {
+    setLoading(true);
+    try {
+      const data = await apiFetch(`/admin/quota-status${fresh ? '?fresh=1' : ''}`);
+      if (data && typeof data.usagePercent === 'number') {
+        setQuota(data as QuotaStatusPayload);
+      }
+    } catch {
+      // Best-effort quota telemetry
+    } finally {
+      setLoading(false);
+    }
+  }, [apiFetch]);
+
+  useEffect(() => {
+    void loadQuota(false);
+  }, [loadQuota]);
+
+  if (!quota) return null;
+  const badgeColor = quota.status === 'danger' ? 'red' : quota.status === 'warn' ? 'amber' : 'green';
+  const statusText = quota.status === 'danger' ? '配额预警' : quota.status === 'warn' ? '水位偏高' : '配额健康';
+  const totalHistoryRows = quota.storageCounts
+    ? Object.values(quota.storageCounts).reduce((acc, v) => acc + (Number(v) || 0), 0)
+    : null;
+
+  return (
+    <Card className="admin-quota-card">
+      <Flex align="center" justify="between" gap="3" wrap="wrap">
+        <Flex align="center" gap="3" wrap="wrap">
+          <Badge color={badgeColor} variant="soft">{statusText}</Badge>
+          <Text size="2">
+            DO 日写入预估 <strong>{quota.estimatedDailyDoWrites.toLocaleString()}</strong> / {quota.dailyDoWriteLimit.toLocaleString()}（<strong>{quota.usagePercent}%</strong>）
+          </Text>
+          <Text size="1" color="gray">
+            Cron <code>{quota.cronExpr}</code> · 轮询 {quota.pollActiveSec}s/{quota.pollIdleSec}s
+            {totalHistoryRows !== null ? ` · Supabase 历史 ${totalHistoryRows.toLocaleString()} 行` : ''}
+          </Text>
+        </Flex>
+        <IconButton
+          variant="ghost"
+          size="1"
+          disabled={loading}
+          onClick={() => void loadQuota(true)}
+          title="刷新配额水位"
+        >
+          <RefreshCw size={13} />
+        </IconButton>
+      </Flex>
+    </Card>
+  );
+}
+
 function EditDialog({ client, open, onOpenChange, onSaved }: { client: AdminClient | null; open: boolean; onOpenChange: (v: boolean) => void; onSaved: (uuid: string, patch: Partial<AdminClient>, saved?: Partial<AdminClient> & { uuid: string }) => void }) {
   const apiFetch = useApi();
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState<Record<string, unknown>>({});
 
   useEffect(() => {
-    if (client) setForm({
-      name: client.name || '', remark: client.remark || '', public_remark: client.public_remark || '',
-      group: client.group || '', tags: client.tags || '',
-      price: client.price ?? 0, currency: client.currency || '¥', billing_cycle: client.billing_cycle || 30,
-      traffic_limit_form: createTrafficLimitFormValue(client.traffic_limit, client.traffic_limit_type),
-      traffic_reset_day: client.traffic_reset_day || 1,
-      expired_at: toDateInputValue(client.expired_at),
-      hidden: client.hidden || false, auto_renewal: client.auto_renewal || false,
-    });
+    if (client) {
+      const { consoleUrl, cleanRemark } = extractConsoleUrl(client.public_remark || '');
+      setForm({
+        name: client.name || '', remark: client.remark || '',
+        console_url: consoleUrl,
+        public_remark: cleanRemark,
+        group: client.group || '', tags: client.tags || '',
+        price: client.price ?? 0, currency: client.currency || '¥', billing_cycle: client.billing_cycle || 30,
+        traffic_limit_form: createTrafficLimitFormValue(client.traffic_limit, client.traffic_limit_type),
+        traffic_reset_day: client.traffic_reset_day || 1,
+        expired_at: toDateInputValue(client.expired_at),
+        hidden: client.hidden || false, auto_renewal: client.auto_renewal || false,
+      });
+    }
   }, [client]);
 
   const update = (key: string, val: unknown) => setForm(prev => ({ ...prev, [key]: val }));
@@ -623,6 +716,13 @@ function EditDialog({ client, open, onOpenChange, onSaved }: { client: AdminClie
     setSaving(true);
     try {
       const payload = { ...form } as Record<string, unknown>;
+      const consoleUrl = String(payload.console_url || '').trim();
+      if (consoleUrl && !/^https?:\/\/\S+$/i.test(consoleUrl)) {
+        toast.error('控制台地址必须以 http:// 或 https:// 开头');
+        return;
+      }
+      payload.public_remark = mergeConsoleUrl(consoleUrl, String(payload.public_remark || ''));
+      delete payload.console_url;
       const price = Number(payload.price ?? 0);
       if (!isValidDisplayPrice(price)) {
         toast.error('价格无效：0 不显示，-1 表示免费');
@@ -667,6 +767,7 @@ function EditDialog({ client, open, onOpenChange, onSaved }: { client: AdminClie
         <div className="admin-node-dialog-scroll">
           <Flex className="admin-node-edit-form" direction="column" gap="3">
             <FieldInput label="名称" value={String(form.name || '')} onChange={v => update('name', v)} />
+            <FieldInput label="控制台地址 (如 https://hk.shyvps.cc.cd/)" value={String(form.console_url || '')} onChange={v => update('console_url', v)} placeholder="https://xxx.shyvps.cc.cd/" />
             <FieldInput label="私有备注" value={String(form.remark || '')} onChange={v => update('remark', v)} textarea />
             <FieldInput label="公开备注" value={String(form.public_remark || '')} onChange={v => update('public_remark', v)} textarea />
             <FieldInput label="分组" value={String(form.group || '')} onChange={v => update('group', v)} />
@@ -1143,6 +1244,8 @@ export default function AdminDashboard() {
           <Button variant="soft" size="1" onClick={() => void loadClients(true)}>重试读取</Button>
         </Flex>
       )}
+
+      <QuotaStatusStrip />
 
       <Card className="admin-filter-card">
         <Flex className="admin-filter-toolbar" direction="column" gap="2">

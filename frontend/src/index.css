@@ -6961,3 +6961,93 @@ body.is-node-dragging * {
 .sortable-node-overlay > * {
   height: 100%;
 }
+
+
+/* ========== KKCE 3-ISP / Regional Latency Strip ========== */
+.nc-kkce-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 0;
+}
+
+.nc-kkce-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-size: 11px;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+  border: 1px solid transparent;
+}
+
+.nc-kkce-pill strong {
+  font-weight: 700;
+}
+
+.nc-kkce-pill.is-good {
+  background: rgba(16, 185, 129, 0.11);
+  color: #059669;
+  border-color: rgba(16, 185, 129, 0.22);
+}
+
+.nc-kkce-pill.is-warn {
+  background: rgba(245, 158, 11, 0.12);
+  color: #d97706;
+  border-color: rgba(245, 158, 11, 0.24);
+}
+
+.nc-kkce-pill.is-bad {
+  background: rgba(244, 63, 94, 0.11);
+  color: #e11d48;
+  border-color: rgba(244, 63, 94, 0.22);
+}
+
+.nc-kkce-pill.is-muted {
+  background: rgba(148, 163, 184, 0.12);
+  color: #64748b;
+}
+
+html[data-theme-appearance='dark'] .nc-kkce-pill.is-good { color: #34d399; }
+html[data-theme-appearance='dark'] .nc-kkce-pill.is-warn { color: #fbbf24; }
+html[data-theme-appearance='dark'] .nc-kkce-pill.is-bad { color: #fb7185; }
+
+/* ========== Group Quick Filter Pills ========== */
+.node-group-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.node-group-pill {
+  appearance: none;
+  border: 1px solid var(--monitor-border, rgba(109, 40, 217, 0.16));
+  background: var(--monitor-panel-muted, rgba(255, 255, 255, 0.5));
+  color: var(--gray-11);
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 150ms ease, color 150ms ease, border-color 150ms ease;
+}
+
+.node-group-pill:hover {
+  border-color: var(--monitor-accent, #7c3aed);
+  color: var(--monitor-accent, #7c3aed);
+}
+
+.node-group-pill.is-active {
+  background: var(--monitor-accent, #7c3aed);
+  border-color: var(--monitor-accent, #7c3aed);
+  color: #fff;
+}
+
+/* ========== Admin Quota Watermark Strip ========== */
+.admin-quota-card {
+  padding: 10px 14px !important;
+  border: 1px solid var(--monitor-border, rgba(109, 40, 217, 0.15));
+}
