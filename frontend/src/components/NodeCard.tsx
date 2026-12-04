@@ -567,18 +567,16 @@ export default function NodeCard({
           )}
 
           {kkceSummary && kkceSummary.cnAvgMs !== null && (() => {
-            const hasIsps = Boolean(kkceSummary.isps.ct || kkceSummary.isps.cu || kkceSummary.isps.cm);
-            const items = hasIsps
-              ? [
-                  { label: '电信', bucket: kkceSummary.isps.ct },
-                  { label: '联通', bucket: kkceSummary.isps.cu },
-                  { label: '移动', bucket: kkceSummary.isps.cm },
-                ]
-              : [
-                  { label: '华北', bucket: kkceSummary.regions.north },
-                  { label: '华东', bucket: kkceSummary.regions.east },
-                  { label: '华南', bucket: kkceSummary.regions.south },
-                ];
+            const cells: Array<{ label: string; ms: number | null }> = [
+              { label: '全国', ms: kkceSummary.cnAvgMs },
+              { label: '华北', ms: kkceSummary.regions.north?.avgMs ?? null },
+              { label: '华东', ms: kkceSummary.regions.east?.avgMs ?? null },
+              { label: '华南', ms: kkceSummary.regions.south?.avgMs ?? null },
+              { label: '华中', ms: kkceSummary.regions.central?.avgMs ?? null },
+              { label: '西南', ms: kkceSummary.regions.southwest?.avgMs ?? null },
+              { label: '东北', ms: kkceSummary.regions.northeast?.avgMs ?? null },
+              { label: '西北', ms: kkceSummary.regions.northwest?.avgMs ?? null },
+            ];
             const measuredText = kkceSummary.measuredAt
               ? new Date(kkceSummary.measuredAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
               : '';
@@ -589,14 +587,12 @@ export default function NodeCard({
                   className="nc-kkce-strip"
                   title={`KKCE 全国 ${kkceSummary.cnCount} 测点 · 均延迟 ${kkceSummary.cnAvgMs}ms · 丢包 ${kkceSummary.cnLossPct}%${measuredText ? ` · 更新 ${measuredText}` : ''}`}
                 >
-                  <span className={`nc-kkce-pill is-${kkceTone(kkceSummary.cnAvgMs)}`}>
-                    全国 <strong>{Math.round(kkceSummary.cnAvgMs)}</strong>ms
-                  </span>
-                  {items.map((item) => item.bucket?.avgMs != null ? (
-                    <span key={item.label} className={`nc-kkce-pill is-${kkceTone(item.bucket.avgMs)}`}>
-                      {item.label} <strong>{Math.round(item.bucket.avgMs)}</strong>ms
+                  {cells.map((cell) => (
+                    <span key={cell.label} className={`nc-kkce-pill is-${kkceTone(cell.ms)}`}>
+                      <span>{cell.label}</span>
+                      <strong>{cell.ms !== null ? `${Math.round(cell.ms)}ms` : '—'}</strong>
                     </span>
-                  ) : null)}
+                  ))}
                 </div>
               </>
             );

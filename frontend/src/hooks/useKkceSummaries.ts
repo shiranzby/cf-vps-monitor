@@ -16,7 +16,15 @@ export interface KkceNodeSummary {
   cnLossPct: number;
   cnCount: number;
   isps: { ct: KkceBucket | null; cu: KkceBucket | null; cm: KkceBucket | null };
-  regions: { north: KkceBucket | null; east: KkceBucket | null; south: KkceBucket | null };
+  regions: {
+    north: KkceBucket | null;
+    east: KkceBucket | null;
+    south: KkceBucket | null;
+    central?: KkceBucket | null;
+    southwest?: KkceBucket | null;
+    northeast?: KkceBucket | null;
+    northwest?: KkceBucket | null;
+  };
 }
 
 export interface KkceSummaryMap {

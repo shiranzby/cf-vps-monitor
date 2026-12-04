@@ -6963,23 +6963,25 @@ body.is-node-dragging * {
 }
 
 
-/* ========== KKCE 3-ISP / Regional Latency Strip ========== */
+/* ========== KKCE 4x2 (8-Region) Latency Grid ========== */
 .nc-kkce-strip {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 5px;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
   padding: 2px 0;
 }
 
 .nc-kkce-pill {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  padding: 2px 7px;
+  justify-content: center;
+  gap: 2px;
+  padding: 2px 3px;
   border-radius: 6px;
-  font-size: 11px;
+  font-size: 10.5px;
   line-height: 1.35;
+  white-space: nowrap;
+  overflow: hidden;
   font-variant-numeric: tabular-nums;
   border: 1px solid transparent;
 }

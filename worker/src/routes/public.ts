@@ -1710,9 +1710,13 @@ publicRoutes.get('/live', async (c) => {
 // KKCE 三网/分区域全国延迟摘要（边缘与内存双缓存 5 分钟，零 DO 消耗）
 const KKCE_SUMMARY_CACHE_MS = 5 * 60 * 1000;
 const KKCE_DEFAULT_MONITORS = ['hz-vps', 'hk-vps', 'sg-vps', 'oregon-vps', 'iowa-vps'];
-const KKCE_NORTH_PROVINCES = new Set(['北京', '天津', '河北', '山西', '内蒙古', '辽宁', '吉林', '黑龙江']);
+const KKCE_NORTH_PROVINCES = new Set(['北京', '天津', '河北', '山西', '内蒙古']);
+const KKCE_NORTHEAST_PROVINCES = new Set(['辽宁', '吉林', '黑龙江']);
 const KKCE_EAST_PROVINCES = new Set(['上海', '江苏', '浙江', '安徽', '福建', '江西', '山东']);
-const KKCE_SOUTH_PROVINCES = new Set(['广东', '广西', '海南', '湖南', '湖北', '河南', '四川', '重庆', '贵州', '云南']);
+const KKCE_CENTRAL_PROVINCES = new Set(['河南', '湖北', '湖南']);
+const KKCE_SOUTH_PROVINCES = new Set(['广东', '广西', '海南']);
+const KKCE_SOUTHWEST_PROVINCES = new Set(['重庆', '四川', '贵州', '云南', '西藏']);
+const KKCE_NORTHWEST_PROVINCES = new Set(['陕西', '甘肃', '青海', '宁夏', '新疆']);
 
 type KkceBucket = { avgMs: number | null; lossPct: number; count: number };
 type KkceNodeSummary = {
@@ -1724,7 +1728,15 @@ type KkceNodeSummary = {
   cnLossPct: number;
   cnCount: number;
   isps: { ct: KkceBucket | null; cu: KkceBucket | null; cm: KkceBucket | null };
-  regions: { north: KkceBucket | null; east: KkceBucket | null; south: KkceBucket | null };
+  regions: {
+    north: KkceBucket | null;
+    east: KkceBucket | null;
+    south: KkceBucket | null;
+    central: KkceBucket | null;
+    southwest: KkceBucket | null;
+    northeast: KkceBucket | null;
+    northwest: KkceBucket | null;
+  };
 };
 
 let kkceSummaryCache: { value: { byName: Record<string, KkceNodeSummary>; byTarget: Record<string, KkceNodeSummary>; updatedAt: string }; expiresAt: number } | null = null;
@@ -1785,6 +1797,10 @@ publicRoutes.get('/kkce-summary', async (c) => {
       const north = summarizeKkceBucket(baseRows.filter((row) => KKCE_NORTH_PROVINCES.has(String(row.node_province || ''))));
       const east = summarizeKkceBucket(baseRows.filter((row) => KKCE_EAST_PROVINCES.has(String(row.node_province || ''))));
       const south = summarizeKkceBucket(baseRows.filter((row) => KKCE_SOUTH_PROVINCES.has(String(row.node_province || ''))));
+      const central = summarizeKkceBucket(baseRows.filter((row) => KKCE_CENTRAL_PROVINCES.has(String(row.node_province || ''))));
+      const southwest = summarizeKkceBucket(baseRows.filter((row) => KKCE_SOUTHWEST_PROVINCES.has(String(row.node_province || ''))));
+      const northeast = summarizeKkceBucket(baseRows.filter((row) => KKCE_NORTHEAST_PROVINCES.has(String(row.node_province || ''))));
+      const northwest = summarizeKkceBucket(baseRows.filter((row) => KKCE_NORTHWEST_PROVINCES.has(String(row.node_province || ''))));
 
       const summary: KkceNodeSummary = {
         monitorId,
@@ -1795,7 +1811,7 @@ publicRoutes.get('/kkce-summary', async (c) => {
         cnLossPct: cnBucket?.lossPct ?? 0,
         cnCount: cnBucket?.count ?? 0,
         isps: { ct, cu, cm },
-        regions: { north, east, south },
+        regions: { north, east, south, central, southwest, northeast, northwest },
       };
       return summary;
     }),
