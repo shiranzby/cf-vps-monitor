@@ -340,6 +340,7 @@ export function LiveDataProvider({ children, enabled = true, viewer = true }: Li
   }, [scopeOwner]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const httpFailStreakRef = useRef(0);
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const reconnectTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const initialSnapshotTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -401,11 +402,16 @@ export function LiveDataProvider({ children, enabled = true, viewer = true }: Li
       const committed = scope.complete(request, data);
       if (!committed) return;
       applyLiveMetadataVersion(data.metadata_version);
+      httpFailStreakRef.current = 0;
       setLiveData(committed);
       setError(null);
       setLoading(false);
     } catch (error: unknown) {
-      if (scope.canReportError(request)) setError(getErrorMessage(error));
+      httpFailStreakRef.current += 1;
+      // 已有快照时忽略单次网络瞬断，连续失败 2 次才上报错误，避免页面顶部反复闪烁告警
+      if (scope.canReportError(request) && (!scope.hasSnapshot || httpFailStreakRef.current >= 2)) {
+        setError(getErrorMessage(error));
+      }
     } finally {
       if (scope.isCurrent(request)) {
         scope.finishRead(request);
@@ -709,11 +715,7 @@ export function LiveDataProvider({ children, enabled = true, viewer = true }: Li
       ws.addEventListener('error', () => {
         if (isCurrentSocket()) {
           clearInitialSnapshotTimeout();
-          // 瞬断（如切换代理节点）先静默回落 HTTP 轮询，不立即弹出「无法连接 Worker API」误报；
-          // 只有 HTTP 回落也失败时才由 fetchLiveData() 上报错误。
-          if (!scope.hasSnapshot) {
-            setError('Live WebSocket unavailable');
-          }
+          // WS 异常时静默交由 HTTP 回落验证，不直接弹「无法连接 Worker API」避免闪烁误报
           void fetchLiveData();
         }
       });

@@ -515,6 +515,16 @@ export default function Index() {
   }, [displayClients, liveMap]);
 
   const apiError = !clientsLoading ? (clientsError || error) : null;
+  // 2.5 秒防抖：仅在错误持续存在时才渲染告警横幅，彻底杜绝瞬断/重连导致不到 1 秒的反复闪烁
+  const [visibleApiError, setVisibleApiError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!apiError) {
+      setVisibleApiError(null);
+      return;
+    }
+    const timer = window.setTimeout(() => setVisibleApiError(apiError), 2500);
+    return () => window.clearTimeout(timer);
+  }, [apiError]);
 
   const statusCards = buildDashboardStatusCards(stats);
 
@@ -573,7 +583,7 @@ export default function Index() {
         </section>
       )}
 
-      {apiError && <ApiUnavailableNotice error={apiError} />}
+      {visibleApiError && <ApiUnavailableNotice error={visibleApiError} />}
 
       {monitorMode === 'servers' ? (
         <React.Suspense fallback={null}>
