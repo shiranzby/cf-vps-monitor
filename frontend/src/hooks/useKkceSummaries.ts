@@ -58,6 +58,8 @@ export function useKkceSummaries(enabled: boolean): KkceSummaryMap | null {
   useEffect(() => {
     if (!enabled) return;
     let cancelled = false;
+    let retryTimer: number | null = null;
+    let retryCount = 0;
 
     const load = () => {
       if (document.hidden) return;
@@ -65,17 +67,29 @@ export function useKkceSummaries(enabled: boolean): KkceSummaryMap | null {
         .then((res) => (res.ok ? res.json() : null))
         .then((json: KkceSummaryMap | null) => {
           if (!cancelled && json && typeof json === 'object' && json.byName) {
+            retryCount = 0;
             setData(json);
+          } else if (!cancelled && retryCount < 3) {
+            retryCount += 1;
+            retryTimer = window.setTimeout(load, 8_000);
           }
         })
-        .catch(() => undefined);
+        .catch(() => {
+          if (!cancelled && retryCount < 3) {
+            retryCount += 1;
+            retryTimer = window.setTimeout(load, 8_000);
+          }
+        });
     };
 
     load();
     const timer = window.setInterval(load, REFRESH_MS);
+    window.addEventListener('online', load);
     return () => {
       cancelled = true;
+      if (retryTimer !== null) window.clearTimeout(retryTimer);
       window.clearInterval(timer);
+      window.removeEventListener('online', load);
     };
   }, [enabled]);
 

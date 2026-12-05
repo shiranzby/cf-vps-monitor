@@ -709,7 +709,11 @@ export function LiveDataProvider({ children, enabled = true, viewer = true }: Li
       ws.addEventListener('error', () => {
         if (isCurrentSocket()) {
           clearInitialSnapshotTimeout();
-          setError('Live WebSocket unavailable');
+          // 瞬断（如切换代理节点）先静默回落 HTTP 轮询，不立即弹出「无法连接 Worker API」误报；
+          // 只有 HTTP 回落也失败时才由 fetchLiveData() 上报错误。
+          if (!scope.hasSnapshot) {
+            setError('Live WebSocket unavailable');
+          }
           void fetchLiveData();
         }
       });
