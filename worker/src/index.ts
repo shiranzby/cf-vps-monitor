@@ -57,6 +57,8 @@ type RuntimeBindings = {
   SUPABASE_SECRET_KEY?: string;
   SUPABASE_SERVICE_ROLE_KEY?: string;
   JWT_SECRET?: string;
+  CRON_TOKEN?: string;
+  CRON_BRIDGE_TOKEN?: string;
   SETUP_DIAGNOSTICS_ENABLED?: string;
   CURRENT_GIT_COMMIT?: string;
 };
@@ -310,9 +312,9 @@ app.use('/api/*', async (c, next) => {
   return undefined;
 });
 
-app.get('/agent/install.sh', (c) => c.redirect('https://raw.githubusercontent.com/kadidalax/cf-vps-monitor/main/agent/install.sh', 302));
-app.get('/agent/install-linux.sh', (c) => c.redirect('https://raw.githubusercontent.com/kadidalax/cf-vps-monitor/main/agent/install-linux.sh', 302));
-app.get('/agent/install-windows.ps1', (c) => c.redirect('https://raw.githubusercontent.com/kadidalax/cf-vps-monitor/main/agent/install-windows.ps1', 302));
+app.get('/agent/install.sh', (c) => c.redirect('https://raw.githubusercontent.com/shiranzby/cf-vps-monitor/main/agent/install.sh', 302));
+app.get('/agent/install-linux.sh', (c) => c.redirect('https://raw.githubusercontent.com/shiranzby/cf-vps-monitor/main/agent/install-linux.sh', 302));
+app.get('/agent/install-windows.ps1', (c) => c.redirect('https://raw.githubusercontent.com/shiranzby/cf-vps-monitor/main/agent/install-windows.ps1', 302));
 
 // 公开 API，无认证
 app.route('/api/setup', setupRoutes);
@@ -1002,9 +1004,64 @@ async function runScheduled(env: Bindings): Promise<void> {
   });
 }
 
+function constantTimeTokenEqual(a: string, b: string): boolean {
+  const enc = new TextEncoder();
+  const ab = enc.encode(a);
+  const bb = enc.encode(b);
+  if (ab.length !== bb.length) return false;
+  let diff = 0;
+  for (let i = 0; i < ab.length; i++) diff |= ab[i] ^ bb[i];
+  return diff === 0;
+}
+
+async function runScheduledWithDatabase(env: Bindings): Promise<void> {
+  try {
+    await withDatabase(env, async () => {
+      clearScheduledDatabaseStartupFailure();
+      await runScheduled(env);
+    });
+  } catch (error) {
+    recordScheduledDatabaseStartupFailure(error);
+    console.error('[scheduled] database startup failed:', errorDetail(error));
+  }
+}
+
+function handleInternalCronRequest(request: Request, env: Bindings, ctx: ExecutionContext): Response {
+  if (request.method !== 'POST') {
+    return new Response(JSON.stringify({ error: 'method_not_allowed' }), {
+      status: 405,
+      headers: withSecurityHeaders({ 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }),
+    });
+  }
+  const expected = String(env.CRON_BRIDGE_TOKEN || env.CRON_TOKEN || '').trim();
+  if (!expected) {
+    return new Response(JSON.stringify({ error: 'cron_not_configured' }), {
+      status: 503,
+      headers: withSecurityHeaders({ 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }),
+    });
+  }
+  const authHeader = request.headers.get('Authorization') || '';
+  const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  const presented = (request.headers.get('X-Cron-Token') || bearer).trim();
+  if (!presented || !constantTimeTokenEqual(presented, expected)) {
+    return new Response(JSON.stringify({ error: 'unauthorized' }), {
+      status: 401,
+      headers: withSecurityHeaders({ 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }),
+    });
+  }
+  ctx.waitUntil(runScheduledWithDatabase(env));
+  return new Response(JSON.stringify({ accepted: true, task: 'cf-vps-monitor-maintenance' }), {
+    status: 202,
+    headers: withSecurityHeaders({ 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }),
+  });
+}
+
 export default {
   async fetch(request: Request, env: Bindings, ctx: ExecutionContext) {
     const url = new URL(request.url);
+    if (url.pathname === '/internal/cron') {
+      return handleInternalCronRequest(request, env, ctx);
+    }
     if (!canServeWithoutDatabaseStartup(url.pathname)) {
       try {
         return await withDatabase(env, async () => {
@@ -1017,15 +1074,7 @@ export default {
     return app.fetch(request, env, ctx);
   },
   async scheduled(_event: ScheduledController, env: Bindings, _ctx: ExecutionContext) {
-    try {
-      await withDatabase(env, async () => {
-        clearScheduledDatabaseStartupFailure();
-        await runScheduled(env);
-      });
-    } catch (error) {
-      recordScheduledDatabaseStartupFailure(error);
-      console.error('[scheduled] database startup failed:', errorDetail(error));
-    }
+    await runScheduledWithDatabase(env);
   },
 };
 
