@@ -6908,8 +6908,8 @@ html[data-theme-appearance='dark'] .nc-price-pill.is-free {
 /* ========== Long-Press Drag Reorder (Anti-Jitter FLIP Grid) ========== */
 body.is-node-dragging,
 body.is-node-dragging * {
-  user-select: none !important;
   -webkit-user-select: none !important;
+  user-select: none !important;
   cursor: grabbing !important;
 }
 
@@ -6918,16 +6918,16 @@ body.is-node-dragging * {
   min-width: 0;
   touch-action: pan-y;
   will-change: transform;
-  user-select: none;
   -webkit-user-select: none;
+  user-select: none;
   -webkit-user-drag: none;
 }
 
 .sortable-node-slot .node-card-link,
 .sortable-node-slot img {
   -webkit-user-drag: none;
-  user-select: none;
   -webkit-user-select: none;
+  user-select: none;
 }
 
 .sortable-node-slot.is-placeholder {
@@ -6953,8 +6953,8 @@ body.is-node-dragging * {
   transform-origin: center center;
   border-radius: var(--monitor-card-radius, 12px);
   background: var(--monitor-panel-strong, rgba(255, 255, 255, 0.94));
-  backdrop-filter: blur(18px) saturate(160%);
   -webkit-backdrop-filter: blur(18px) saturate(160%);
+  backdrop-filter: blur(18px) saturate(160%);
   box-shadow: 0 22px 46px rgba(31, 38, 135, 0.24), 0 0 0 1.5px color-mix(in srgb, var(--monitor-accent, #7c3aed) 38%, transparent);
 }
 

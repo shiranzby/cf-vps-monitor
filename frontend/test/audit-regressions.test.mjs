@@ -700,8 +700,9 @@ test('AUD-39 authoritative empty live snapshot clears stale online state', async
   let error = 'old error';
   let rejectFetch = false;
   const scopeOwner = {};
+  const httpFailStreakRef = { current: 0 };
   const load = productionDeclaration('src/contexts/LiveDataContext.tsx', 'fetchLiveData', {
-    authLoading: false, includeHidden: false, enabled: true, scopeOwner,
+    authLoading: false, includeHidden: false, enabled: true, scopeOwner, httpFailStreakRef,
     liveScopeRef: { current: productionModule('src/contexts/LiveDataContext.tsx').createLiveSnapshotScope(scopeOwner) },
     fetch: async () => { if (rejectFetch) throw new Error('Synthetic network failure'); return new Response(JSON.stringify({ online: [], clients: [], data: {}, count: 0, timestamp: 2 })); },
     normalizeLiveDataResponse,
@@ -716,6 +717,8 @@ test('AUD-39 authoritative empty live snapshot clears stale online state', async
   assert.equal(Object.keys(state.data).length, 0);
   assert.equal(error, null);
   rejectFetch = true;
+  await load();
+  assert.equal(error, null, 'single transient HTTP failure stays suppressed once a snapshot exists');
   await load();
   assert.equal(error, 'Synthetic network failure');
 });

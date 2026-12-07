@@ -61,7 +61,7 @@ assert.deepEqual(
 
 // 反向确认：有标准对应物的前缀属性必须带标准兜底，否则 Chromium 上直接失效。
 // 部分属性只存在前缀形式（从未进标准），单独排除。
-const PREFIX_ONLY = new Set(['font-smoothing', 'box-orient', 'line-clamp', 'tap-highlight-color', 'overflow-scrolling']);
+const PREFIX_ONLY = new Set(['font-smoothing', 'box-orient', 'line-clamp', 'tap-highlight-color', 'overflow-scrolling', 'user-drag']);
 const checked = [...webkitProps].filter(p => !PREFIX_ONLY.has(p));
 for (const prop of checked) {
   assert.ok(standardProps.has(prop), `-webkit-${prop} 存在但没有标准 ${prop} 兜底，Chromium 不认前缀版本`);
