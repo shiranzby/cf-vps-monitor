@@ -1723,6 +1723,7 @@ adminRoutes.post('/clients/reorder', async (c) => {
       await Promise.all([
         purgeAdminClientsEdgeCache(c),
         broadcastLiveMetadataChanged(c, {
+          reorder: true,
           clients: { upsert: existingUuids.map((uuid, index) => ({ uuid, sort_order: index + 1 })) },
         }),
       ]);

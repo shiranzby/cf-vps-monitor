@@ -58,6 +58,7 @@ import { fetchPublicSettings } from '../../utils/publicSettings';
 import { notifyPublicDataUpdated, subscribePublicDataUpdated } from '../../utils/publicDataEvents';
 import type { PublicDataUpdateDetail } from '../../utils/publicDataEvents';
 import { moveAdminNodeInVisibleOrder } from '../../utils/adminNodeOrder';
+import { clearStoredCardOrders } from '../../utils/nodeCardOrder';
 
 interface AdminClient extends ClientInfo {
   token?: string;
@@ -1160,7 +1161,8 @@ export default function AdminDashboard() {
       if (result.success) {
         toast.success('节点排序已更新');
         updateClients(applyOrder(nextClients));
-        notifyPublicDataUpdated({ clients: { upsert: nextClients.map(({ uuid, sort_order }) => ({ uuid, sort_order })) } });
+        clearStoredCardOrders();
+        notifyPublicDataUpdated({ reorder: true, clients: { upsert: nextClients.map(({ uuid, sort_order }) => ({ uuid, sort_order })) } });
       } else {
         toast.error(result.error || '排序失败');
         updateClients(applyOrder(previousClients));

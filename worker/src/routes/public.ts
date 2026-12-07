@@ -253,13 +253,19 @@ export function purgePublicMetadataEdgeCache(c: Context<{ Bindings: Bindings; Va
   return task;
 }
 
+function publicCacheControl(maxAgeSeconds: number): string {
+  // Browsers always revalidate so a refresh after a reorder never shows a stale order;
+  // the edge keeps the copy that purgePublicMetadataEdgeCache can evict.
+  return `public, max-age=0, s-maxage=${maxAgeSeconds}, must-revalidate`;
+}
+
 function publicJsonResponse(c: PublicContext, value: unknown, maxAgeSeconds: number, cacheState: string): Response {
   setPublicCache(c, maxAgeSeconds);
   c.header('X-CF-VPS-Monitor-Public-Cache', cacheState);
   return new Response(JSON.stringify(value), {
     headers: {
       'Content-Type': 'application/json; charset=UTF-8',
-      'Cache-Control': `public, max-age=${maxAgeSeconds}, s-maxage=${maxAgeSeconds}, stale-while-revalidate=${maxAgeSeconds * 2}`,
+      'Cache-Control': publicCacheControl(maxAgeSeconds),
       'X-CF-VPS-Monitor-Public-Cache': cacheState,
     },
   });
@@ -269,7 +275,7 @@ function withPublicCacheHeader(c: PublicContext, response: Response, maxAgeSecon
   setPublicCache(c, maxAgeSeconds);
   c.header('X-CF-VPS-Monitor-Public-Cache', cacheState);
   const headers = new Headers(response.headers);
-  headers.set('Cache-Control', `public, max-age=${maxAgeSeconds}, s-maxage=${maxAgeSeconds}, stale-while-revalidate=${maxAgeSeconds * 2}`);
+  headers.set('Cache-Control', publicCacheControl(maxAgeSeconds));
   headers.set('X-CF-VPS-Monitor-Public-Cache', cacheState);
   return new Response(response.body, {
     status: response.status,
@@ -624,10 +630,7 @@ function getClientIp(c: PublicContext): string {
 }
 
 function setPublicCache(c: PublicContext, maxAgeSeconds: number): void {
-  c.header(
-    'Cache-Control',
-    `public, max-age=${maxAgeSeconds}, s-maxage=${maxAgeSeconds}, stale-while-revalidate=${maxAgeSeconds * 2}`,
-  );
+  c.header('Cache-Control', publicCacheControl(maxAgeSeconds));
 }
 
 function localPublicApiRateLimit(c: PublicContext, bucket: string, maxRequests: number): Response | null {
@@ -1408,7 +1411,8 @@ publicRoutes.get('/public/bootstrap', async (c) => {
     clients: snapshot.clients,
     nodes: snapshot.nodes,
     live,
-    metadata_version: String(snapshot.expiresAt),
+    // Match the live object's version so the page's metadata check sees no change after load.
+    metadata_version: (live as { metadata_version?: string }).metadata_version || String(snapshot.expiresAt),
     snapshot_at: Date.now(),
     server_time: Date.now(),
   };

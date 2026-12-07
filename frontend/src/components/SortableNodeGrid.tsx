@@ -49,6 +49,12 @@ export default function SortableNodeGrid({
   const overlayRef = useRef<HTMLDivElement | null>(null);
   const flipPrevRectsRef = useRef<Map<string, DOMRect>>(new Map());
   const suppressClickUntilRef = useRef<number>(0);
+  // Live data re-renders the parent mid-drag; reading the latest callback from a ref
+  // keeps finishDrag stable so the window pointer listeners stay bound.
+  const onReorderRef = useRef(onReorder);
+  useLayoutEffect(() => {
+    onReorderRef.current = onReorder;
+  }, [onReorder]);
 
   // Mutable drag session state (avoid stale closures in window pointer listeners)
   const sessionRef = useRef<{
@@ -218,10 +224,10 @@ export default function SortableNodeGrid({
         finalOrder.length === initialOrder.length &&
         finalOrder.some((uuid, idx) => uuid !== initialOrder[idx]);
       if (changed) {
-        onReorder(finalOrder);
+        onReorderRef.current(finalOrder);
       }
     }
-  }, [clearPendingTimer, onReorder]);
+  }, [clearPendingTimer]);
 
   useEffect(() => {
     const handlePointerMove = (e: PointerEvent) => {

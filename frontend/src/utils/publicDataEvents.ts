@@ -15,6 +15,8 @@ let stopTransport: (() => void) | null = null;
 
 export type PublicDataUpdateDetail = {
   force?: boolean;
+  /** An administrator saved a new card order; local orders yield to it. */
+  reorder?: boolean;
   clients?: {
     upsert?: unknown[];
     remove?: string[];
@@ -37,7 +39,11 @@ function applyPublicDataUpdate(detail?: PublicDataUpdateDetail): void {
 
 function sanitizePublicDataUpdate(detail?: PublicDataUpdateDetail): PublicDataUpdateDetail | undefined {
   if (!detail) return undefined;
-  if (!detail.clients) return detail.force ? { force: true } : undefined;
+  const flags: PublicDataUpdateDetail = {
+    ...(detail.force ? { force: true } : {}),
+    ...(detail.reorder ? { reorder: true } : {}),
+  };
+  if (!detail.clients) return Object.keys(flags).length > 0 ? flags : undefined;
   const remove = new Set((Array.isArray(detail.clients.remove) ? detail.clients.remove : [])
     .filter((uuid): uuid is string => typeof uuid === 'string' && uuid.trim() !== ''));
   const upsert = [];
@@ -46,10 +52,10 @@ function sanitizePublicDataUpdate(detail?: PublicDataUpdateDetail): PublicDataUp
     if (!client) continue;
     // Consumers have different visibility: refresh their own authorized view
     // instead of sending hidden metadata or removing it from an admin's list.
-    if (client.hidden) return { force: true };
+    if (client.hidden) return { ...flags, force: true };
     upsert.push(client);
   }
-  return { ...(detail.force ? { force: true } : {}), clients: { upsert, remove: [...remove] } };
+  return { ...flags, clients: { upsert, remove: [...remove] } };
 }
 
 export function notifyPublicDataReady() {

@@ -1685,7 +1685,7 @@ export class LiveDataDO {
         const order = orders.get(String(client.uuid));
         return typeof order === 'number' && Number.isSafeInteger(order) && order > 0
           ? { ...client, sort_order: order } : client;
-      });
+      }).sort((a, b) => (Number(a.sort_order) || 0) - (Number(b.sort_order) || 0));
     }
     const updatedAt = Math.max(Date.now(), (previous?.updatedAt || 0) + 1);
     await this.storeAdminClientsSnapshot({

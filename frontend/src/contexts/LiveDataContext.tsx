@@ -94,6 +94,7 @@ interface LiveDataViewerExpiredMessage {
 interface LiveDataMetadataChangedMessage {
   type: 'metadata_changed';
   timestamp: number;
+  reorder?: boolean;
   websites?: true | WebsiteMonitorsUpdateDetail;
   clients?: {
     upsert?: unknown[];
@@ -694,7 +695,7 @@ export function LiveDataProvider({ children, enabled = true, viewer = true }: Li
           if (isMetadataChangedMessage(message)) {
             if (message.websites) notifyWebsiteMonitorsUpdated(message.websites);
             if (message.clients) {
-              notifyPublicDataUpdated({ clients: message.clients });
+              notifyPublicDataUpdated({ clients: message.clients, ...(message.reorder ? { reorder: true } : {}) });
             } else if (!message.websites) {
               notifyPublicDataUpdated();
             }

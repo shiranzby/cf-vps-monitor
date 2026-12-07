@@ -14,7 +14,15 @@ import {
   defaultStatusCardVisibility,
   StatusCardKey,
 } from '../utils/dashboardStatus';
-import { fetchPublicBootstrap } from '../utils/publicBootstrap';
+import { fetchPublicBootstrap, patchCachedPublicBootstrapClients } from '../utils/publicBootstrap';
+import {
+  applyClientSortOrder,
+  buildFullCardOrder,
+  clearStoredCardOrders,
+  NODE_GROUP_ORDER_STORAGE_KEY,
+  NODE_ORDER_STORAGE_KEY,
+  shouldResetLocalCardOrder,
+} from '../utils/nodeCardOrder';
 import { mergePublicClientPatch, normalizePublicClients } from '../utils/publicClients';
 import { fetchWithBootstrapRetry } from '../utils/api';
 import { getNodeDisplayRecord, getNodeLastReportTime, getNodeStatus } from '../utils/nodeMetrics';
@@ -199,9 +207,6 @@ export function ApiUnavailableNotice({ error }: { error: string }) {
   );
 }
 
-const NODE_ORDER_STORAGE_KEY = 'cf-monitor-node-order-v1';
-const NODE_GROUP_ORDER_STORAGE_KEY = 'cf-monitor-node-group-orders-v1';
-
 function readStoredNodeOrder(): string[] {
   try {
     const raw = getLocalStorageItem(NODE_ORDER_STORAGE_KEY);
@@ -317,10 +322,6 @@ export default function Index() {
       loadClients();
     };
     const refreshPublicClients = (detail?: PublicDataUpdateDetail) => {
-      if (detail?.clients?.upsert?.some((item) => typeof (item as { sort_order?: unknown })?.sort_order === 'number')) {
-        setCustomOrderUuids([]);
-        setLocalStorageItem(NODE_ORDER_STORAGE_KEY, '[]');
-      }
       setClients((current) => current === undefined ? undefined : applyPublicClientUpdate(current, detail, isAuthenticated));
       if (detail?.clients) {
         // A delta cannot replace the pending full list. Replay it after that
@@ -362,6 +363,13 @@ export default function Index() {
       window.clearInterval(timer);
     };
   }, [authLoading, monitorMode, isAuthenticated, setClients]);
+
+  useEffect(() => subscribePublicDataUpdated((detail) => {
+    if (!shouldResetLocalCardOrder(detail)) return;
+    setCustomOrderUuids([]);
+    setGroupOrders({});
+    clearStoredCardOrders();
+  }), []);
 
   useEffect(() => {
     let cancelled = false;
@@ -480,29 +488,32 @@ export default function Index() {
       });
     }
 
-    const visibleSet = new Set(orderedVisibleUuids);
-    let cursor = 0;
-    const fullOrderedUuids = displayClients.map((client) =>
-      visibleSet.has(client.uuid) ? orderedVisibleUuids[cursor++] : client.uuid,
-    );
+    const fullOrderedUuids = buildFullCardOrder(displayClients, orderedVisibleUuids);
     setCustomOrderUuids(fullOrderedUuids);
     setLocalStorageItem(NODE_ORDER_STORAGE_KEY, JSON.stringify(fullOrderedUuids));
 
     if (isAuthenticated) {
+      const syncFailed = () => toast.error('同步排序到服务器失败，已保留本地排序');
       apiFetch('/admin/clients/reorder', {
         method: 'POST',
         body: JSON.stringify({ uuids: fullOrderedUuids }),
       })
         .then((res: { success?: boolean } | null | undefined) => {
-          if (res?.success) toast.success('节点卡片顺序已同步保存');
+          if (!res?.success) {
+            syncFailed();
+            return;
+          }
+          setClients((prev) => prev ? applyClientSortOrder(prev, fullOrderedUuids) : prev);
+          patchCachedPublicBootstrapClients({
+            clients: { upsert: fullOrderedUuids.map((uuid, idx) => ({ uuid, sort_order: idx + 1 })) },
+          });
+          toast.success('节点卡片顺序已同步保存');
         })
-        .catch(() => {
-          // Local order is already persisted even if network sync fails
-        });
+        .catch(syncFailed);
     } else {
       toast.success('已保存卡片顺序');
     }
-  }, [apiFetch, displayClients, isAuthenticated]);
+  }, [apiFetch, displayClients, isAuthenticated, setClients]);
 
   const pingSummariesByClient = useNodePingSummaries(
     monitorMode === 'servers' ? displayClients : undefined,
