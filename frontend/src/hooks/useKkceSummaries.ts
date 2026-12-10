@@ -49,6 +49,7 @@ export function resolveKkceSummary(
   if (nameKey.includes('sg') && map.byName['sg-vps']) return map.byName['sg-vps'];
   if (nameKey.includes('oregon') && map.byName['oregon-vps']) return map.byName['oregon-vps'];
   if (nameKey.includes('iowa') && map.byName['iowa-vps']) return map.byName['iowa-vps'];
+  if ((nameKey.includes('sc') || nameKey.includes('south carolina')) && map.byName['sc-vps']) return map.byName['sc-vps'];
   return null;
 }
 

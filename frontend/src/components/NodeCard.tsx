@@ -119,6 +119,8 @@ const NODE_CONSOLE_URL_MAP: Record<string, string> = {
   'oregon-vps': 'https://oregon.shyvps.cc.cd/',
   'us-iowa-vps': 'https://iowa.shyvps.cc.cd/',
   'iowa-vps': 'https://iowa.shyvps.cc.cd/',
+  'us-sc-vps': 'https://sc.shyvps.cc.cd/',
+  'sc-vps': 'https://sc.shyvps.cc.cd/',
 };
 
 function resolveNodeConsoleUrl(client: ClientInfo): string | null {
