@@ -1713,7 +1713,7 @@ publicRoutes.get('/live', async (c) => {
 
 // KKCE 三网/分区域全国延迟摘要（边缘与内存双缓存 5 分钟，零 DO 消耗）
 const KKCE_SUMMARY_CACHE_MS = 5 * 60 * 1000;
-const KKCE_DEFAULT_MONITORS = ['hz-vps', 'hk-vps', 'sg-vps', 'oregon-vps', 'iowa-vps', 'sc-vps'];
+const KKCE_DEFAULT_MONITORS = ['hz-vps', 'hk-vps', 'sg-vps', 'oregon-vps', 'iowa-vps', 'sc-vps', 'jp-vps'];
 const KKCE_NORTH_PROVINCES = new Set(['北京', '天津', '河北', '山西', '内蒙古']);
 const KKCE_NORTHEAST_PROVINCES = new Set(['辽宁', '吉林', '黑龙江']);
 const KKCE_EAST_PROVINCES = new Set(['上海', '江苏', '浙江', '安徽', '福建', '江西', '山东']);
