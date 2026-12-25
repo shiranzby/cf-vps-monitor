@@ -74,7 +74,7 @@ as $$
       kernel_version, gpu_name, ipv4, ipv6, region, public_remark,
       mem_total, swap_total, disk_total, version, price, billing_cycle,
       auto_renewal, currency, expired_at, "group", tags, hidden,
-      traffic_limit, traffic_limit_type, sort_order, created_at, updated_at
+      traffic_limit, traffic_limit_type, traffic_reset_day, sort_order, created_at, updated_at
     from clients
     order by sort_order asc, lower(name) asc, created_at asc
   ) row_data;

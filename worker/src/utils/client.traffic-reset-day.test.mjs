@@ -31,6 +31,10 @@ assert.ok(
   '存量库必须能幂等补上 traffic_reset_day 列',
 );
 assert.ok(
+  /create or replace function public\.cfm_public_clients\(\)[\s\S]{0,600}traffic_limit, traffic_limit_type, traffic_reset_day, sort_order/.test(rpc),
+  'cfm_public_clients 的列清单必须包含 traffic_reset_day，否则公开卡片退化为按到期日算重置天数',
+);
+assert.ok(
   /traffic_limit, traffic_limit_type, traffic_reset_day, sort_order/.test(rpc),
   'cfm_admin_clients 的列清单必须包含 traffic_reset_day，否则后台读不到、编辑表单回填成默认值',
 );

@@ -623,6 +623,34 @@ func TestTrafficResetTrackerIgnoresExternalKomariNetStaticHistory(t *testing.T) 
 	}
 }
 
+func TestTrafficResetTrackerIgnoresLXCUptimeJitterWithoutReboot(t *testing.T) {
+	statePath := filepath.Join(t.TempDir(), "traffic-state.json")
+	t.Setenv("CF_MONITOR_TRAFFIC_STATE_FILE", statePath)
+
+	tracker := newTrafficResetTracker(1, "token", "wan")
+	now := time.Date(2026, time.June, 10, 12, 0, 0, 0, time.UTC)
+	bootBase := time.Date(2026, time.June, 4, 7, 30, 0, 0, time.UTC)
+
+	up, down := tracker.adjustSinceBoot(40_000, 100_000, now, bootBase)
+	if up != 40_000 || down != 100_000 {
+		t.Fatalf("initial = %d/%d, want 40000/100000", up, down)
+	}
+
+	// Simulate +1s LXC /proc/uptime jitter then -1s back, with normal monotonic traffic growth.
+	up, down = tracker.adjustSinceBoot(40_500, 101_000, now.Add(2*time.Minute), bootBase.Add(time.Second))
+	if up != 40_500 || down != 101_000 {
+		t.Fatalf("+1s jitter inflated traffic = %d/%d, want 40500/101000", up, down)
+	}
+	up, down = tracker.adjustSinceBoot(41_000, 102_000, now.Add(4*time.Minute), bootBase.Add(-time.Second))
+	if up != 41_000 || down != 102_000 {
+		t.Fatalf("-1s jitter inflated traffic = %d/%d, want 41000/102000", up, down)
+	}
+	up, down = tracker.adjustSinceBoot(41_200, 102_500, now.Add(6*time.Minute), bootBase.Add(30*time.Second))
+	if up != 41_200 || down != 102_500 {
+		t.Fatalf("+30s NTP slew inflated traffic = %d/%d, want 41200/102500", up, down)
+	}
+}
+
 func TestTrafficResetTrackerDropsPreviousMonthlyPeriod(t *testing.T) {
 	statePath := filepath.Join(t.TempDir(), "traffic-state.json")
 	t.Setenv("CF_MONITOR_TRAFFIC_STATE_FILE", statePath)

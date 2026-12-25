@@ -2947,7 +2947,8 @@ func (t *trafficResetTracker) adjustInterfacesSinceBoot(current map[string]inter
 	period := periodStart.Format(time.DateOnly)
 	rawCoversPeriod := rawTrafficCoversPeriod(periodStart, now, bootedAt)
 	bootUnix := trafficBootUnix(bootedAt)
-	bootChanged := bootUnix != 0 && t.state.LastBootUnix != 0 && t.state.LastBootUnix != bootUnix
+	const bootJitterToleranceSeconds = 60
+	bootChanged := false
 	if t.state.ResetDay != t.resetDay || t.state.Period == "" || t.state.Scope != t.scope {
 		t.state = trafficResetState{ResetDay: t.resetDay, Period: period, Scope: t.scope, Revision: t.state.Revision, HistoryIncomplete: t.state.HistoryIncomplete}
 		if rawCoversPeriod {
@@ -2978,14 +2979,23 @@ func (t *trafficResetTracker) adjustInterfacesSinceBoot(current map[string]inter
 			log.Printf("traffic state migrated to per-interface counters; prior period totals retained")
 		}
 		var deltaUp, deltaDown int64
+		counterDecreased := false
 		if !migratedTotals {
 			for name, counter := range snapshot {
 				if prior, exists := previous[name]; exists {
+					if counter.Sent < prior.Sent || counter.Recv < prior.Recv {
+						counterDecreased = true
+					}
 					deltaUp += trafficCounterDelta(prior.Sent, counter.Sent)
 					deltaDown += trafficCounterDelta(prior.Recv, counter.Recv)
 				}
 			}
 		}
+		// LXC /proc/uptime rounding or NTP slew can jitter BootTime by +/-1..60s without a reboot.
+		// Only treat BootTime as a reboot when it moves forward significantly, or moves forward
+		// alongside an observed interface counter decrease.
+		bootMovedForward := bootUnix != 0 && t.state.LastBootUnix != 0 && bootUnix > t.state.LastBootUnix
+		bootChanged = bootMovedForward && (bootUnix-t.state.LastBootUnix > bootJitterToleranceSeconds || (counterDecreased && bootUnix-t.state.LastBootUnix > 2))
 		if bootChanged && rawCoversPeriod {
 			deltaUp, deltaDown = rawUp, rawDown
 		}
@@ -3006,7 +3016,7 @@ func (t *trafficResetTracker) adjustInterfacesSinceBoot(current map[string]inter
 	t.state.Scope = t.scope
 	t.state.LastRawUp, t.state.LastRawDown = rawUp, rawDown
 	t.state.BaselineUp, t.state.BaselineDown = 0, 0
-	if bootUnix != 0 {
+	if bootUnix != 0 && (t.state.LastBootUnix == 0 || bootChanged) {
 		t.state.LastBootUnix = bootUnix
 	}
 	t.state.CounterVersion = 1
